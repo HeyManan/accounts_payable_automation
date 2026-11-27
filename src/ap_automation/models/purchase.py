@@ -98,8 +98,12 @@ class PurchaseDoc(DataModel):
 class PurchaseDocIndexEntry(DataModel):
     """One contracts-folder file in the PO index (Task 4).
 
-    `source_file` is the file name inside the contracts folder. An inactive entry is kept
-    for explanation only (its file was removed or no longer validates) and is never matched.
+    `source_file` is the file name inside the contracts folder.
+
+    An inactive entry explains a hold only: its file was removed, failed validation, or
+    could not be fully parsed (`parse_error`; `doc` then holds only the number and type that
+    were read). Its lines and amounts must never be used for coding or PO balance checks;
+    `core.po_index.usable_purchase_doc` is the only way to the document of an entry.
     """
 
     source_file: str
@@ -108,6 +112,7 @@ class PurchaseDocIndexEntry(DataModel):
     active: bool
     deactivated_at: datetime | None = None
     inactive_reason: str | None = None
+    parse_error: str | None = None  # set when the file could not be fully parsed
     doc: PurchaseDoc
 
     @model_validator(mode="after")
@@ -121,6 +126,8 @@ class PurchaseDocIndexEntry(DataModel):
             raise ValueError("an active entry has no deactivated_at or inactive_reason")
         if not self.active and not (self.deactivated_at and self.inactive_reason):
             raise ValueError("an inactive entry needs deactivated_at and inactive_reason")
+        if self.active and self.parse_error:
+            raise ValueError("an entry with a parse error cannot be active")
         return self
 
 
