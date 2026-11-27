@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -177,14 +178,17 @@ def test_history_multiple_entity_and_entrata_invoice(ref: ReferenceData) -> None
     assert entrata.primary_gl == "6200-0055"
 
 
-def test_ledgerloop_coi_is_not_applicable(ref: ReferenceData) -> None:
+def test_ledgerloop_coi_is_not_applicable(ref: ReferenceData, config: Config) -> None:
+    fmt = config.settings.inputs.workbook_format
     ll = ref.vendors["V1008"]
     assert ll.coi_expiration is None
     assert ll.coi_note == "N/A"
-    assert r.coi_not_applicable(ll)
+    assert r.coi_status(ll, fmt) == "not_applicable"
+    assert r.coi_not_applicable(ll, fmt)
     gulf = ref.vendors["V1001"]
     assert gulf.coi_expiration == date(2027, 3, 31)
-    assert not r.coi_not_applicable(gulf)
+    assert r.coi_status(gulf, fmt) == "date"
+    assert not r.coi_not_applicable(gulf, fmt)
 
 
 def test_vendor_flags(ref: ReferenceData) -> None:
@@ -501,7 +505,7 @@ def test_synthetic_workbook_loads(tmp_path: Path, config: Config) -> None:
     assert set(ref.cost_codes) == {"01540", "22000"}
     assert ref.vendors["V1"].coi_expiration == date(2027, 3, 31)  # date object cell
     assert ref.vendors["V2"].coi_expiration is None
-    assert not r.coi_not_applicable(ref.vendors["V2"])  # blank COI is missing
+    assert r.coi_status(ref.vendors["V2"], config.settings.inputs.workbook_format) == "missing"
     assert ref.vendors["V2"].lien_waiver_required is None
     (bill,) = ref.history
     assert bill.gross_amount == Decimal("1240.10")
@@ -591,23 +595,43 @@ def test_numeric_bank_last4(tmp_path: Path, config: Config) -> None:
     assert _load(tmp_path, config, master=rows).data.vendors["V1"].bank_last4 == "0918"
 
     rows["vendors"][0]["bank_last4"] = 918  # zero lost, no format to restore it
-    with pytest.raises(ReferenceDataError) as exc:
-        _load(tmp_path, config, master=rows)
-    assert config.settings.inputs.master_data.columns.vendors.bank_last4 in str(exc.value)
+    loaded = _load(tmp_path, config, master=rows)
+    assert loaded.data.vendors["V1"].bank_last4 is None  # unknown, never "0918" by guess
+    (w,) = loaded.warnings_for("vendor_data_unreadable", "V1")
+    assert w.field == "bank_last4"
+    assert config.settings.inputs.master_data.columns.vendors.bank_last4 in w.message
 
 
 def test_not_applicable_coi(tmp_path: Path, config: Config) -> None:
     rows = _master_rows()
     rows["vendors"][1]["coi_expiration"] = "n/a"
     v = _load(tmp_path, config, master=rows).data.vendors["V2"]
-    assert v.coi_expiration is None and v.coi_note == "n/a" and r.coi_not_applicable(v)
+    fmt = config.settings.inputs.workbook_format
+    assert v.coi_expiration is None and v.coi_note == "n/a" and r.coi_not_applicable(v, fmt)
 
 
-def test_bad_date_text_fails(tmp_path: Path, config: Config) -> None:
+def test_unreadable_vendor_flag_is_a_warning(tmp_path: Path, config: Config) -> None:
     rows = _master_rows()
-    rows["vendors"][0]["coi_expiration"] = "soon"
+    rows["vendors"][0]["lien_waiver_required"] = "maybe"
+    loaded = _load(tmp_path, config, master=rows)
+    assert loaded.data.vendors["V1"].lien_waiver_required is None  # unknown: rule must hold
+    (w,) = loaded.warnings_for("vendor_data_unreadable", "V1")
+    assert w.field == "lien_waiver_required" and "maybe" in w.message
+
+
+def test_bad_required_vendor_field_still_fails(tmp_path: Path, config: Config) -> None:
+    rows = _master_rows()
+    rows["vendors"][0]["vendor_id"] = None
     with pytest.raises(ReferenceDataError) as exc:
         _load(tmp_path, config, master=rows)
+    assert config.settings.inputs.master_data.columns.vendors.vendor_id in str(exc.value)
+
+
+def test_bad_date_text_in_history_fails(tmp_path: Path, config: Config) -> None:
+    history = _history_rows()
+    history[0]["bill_date"] = "soon"
+    with pytest.raises(ReferenceDataError) as exc:
+        _load(tmp_path, config, history=history)
     assert "'soon' is not a date" in str(exc.value)
 
 
@@ -712,3 +736,164 @@ def test_money_with_fraction_of_cent_is_rounded_and_warned(tmp_path: Path, confi
     loaded = _load(tmp_path, config, history=history)
     assert loaded.data.history[0].gross_amount == Decimal("1240.11")  # ROUND_HALF_UP
     assert len(loaded.warnings_for("amount_rounded")) == 2
+
+
+# ===========================================================================
+# Part 3: rehearsing live master-data changes on copies of the real workbooks
+# ===========================================================================
+
+
+def _real_copies(tmp_path: Path, config: Config) -> tuple[Path, Path]:
+    """Copies of the real workbooks in tmp_path; the originals are never opened for writing."""
+    master = shutil.copy(config.settings.inputs.master_data.path, tmp_path / "master_copy.xlsx")
+    history = shutil.copy(config.settings.inputs.history.path, tmp_path / "history_copy.xlsx")
+    return Path(master), Path(history)
+
+
+def _edit(path: Path, config: Config, sheet_key: str, edit) -> None:
+    """Open a copy, call edit(ws, col) where col(field) is the column number by header."""
+    layout = config.settings.inputs.master_data
+    wb = load_workbook(path)
+    ws = wb[getattr(layout.sheets, sheet_key)]
+    headers = getattr(layout.columns, sheet_key).headers()
+    index = {str(c.value).strip(): c.column for c in ws[1] if c.value is not None}
+
+    def col(field: str) -> int:
+        return index[headers[field]]
+
+    edit(ws, col)
+    wb.save(path)
+
+
+def _row_of(ws, column: int, value: str) -> int:
+    (cells,) = ws.iter_cols(min_col=column, max_col=column)
+    (row,) = [c.row for c in cells if c.value == value]
+    return row
+
+
+def _load_copies(config: Config, master: Path, history: Path) -> ReferenceLoad:
+    return load_reference(config, master_path=master, history_path=history)
+
+
+def test_rehearsal_add_active_vendor(tmp_path: Path, config: Config) -> None:
+    master, history = _real_copies(tmp_path, config)
+    new = {
+        "vendor_id": "V1015",
+        "name": "Palmetto Roofing Co",
+        "status": "Active",
+        "vendor_type": "Subcontractor",
+        "is_1099": "Y",
+        "terms": "Net 30",
+        "remit_address": "12 King St, Columbia, SC 29201",
+        "phone": "(803) 555-0199",
+        "bank_last4": "0072",
+        "coi_expiration": "2027-08-31",
+        "w9_on_file": "Y",
+        "lien_waiver_required": "Y",
+    }
+
+    def edit(ws, col) -> None:
+        row = ws.max_row + 1
+        for name, value in new.items():
+            ws.cell(row=row, column=col(name)).value = value
+
+    _edit(master, config, "vendors", edit)
+    loaded = _load_copies(config, master, history)
+    v = loaded.data.vendors["V1015"]
+    assert v.bank_last4 == "0072" and v.coi_expiration == date(2027, 8, 31)
+    assert v.lien_waiver_required is True
+    assert "V1015" in r.active_vendors(loaded.data, config.rules)
+    assert len(loaded.data.vendors) == 16
+    assert {w.kind for w in loaded.warnings} == {"inactive_vendor"}  # nothing new
+
+
+@pytest.mark.parametrize("new_coi", ["2026-10-31", datetime(2026, 10, 31)])
+def test_rehearsal_change_vendor_coi_date(tmp_path: Path, config: Config, new_coi) -> None:
+    master, history = _real_copies(tmp_path, config)
+
+    def edit(ws, col) -> None:
+        ws.cell(row=_row_of(ws, col("vendor_id"), "V1003"), column=col("coi_expiration")).value = (
+            new_coi
+        )
+
+    _edit(master, config, "vendors", edit)
+    loaded = _load_copies(config, master, history)
+    assert loaded.data.vendors["V1003"].coi_expiration == date(2026, 10, 31)
+    assert {w.kind for w in loaded.warnings} == {"inactive_vendor"}
+
+
+def test_rehearsal_change_allocation_to_50_30_20(tmp_path: Path, config: Config) -> None:
+    master, history = _real_copies(tmp_path, config)
+    new = {"HCM": 0.5, "HPC": 0.3, "HPM": 0.2}
+
+    def edit(ws, col) -> None:
+        for entity_id, share in new.items():
+            ws.cell(row=_row_of(ws, col("entity_id"), entity_id), column=col("fraction")).value = (
+                share
+            )
+
+    _edit(master, config, "allocation", edit)
+    loaded = _load_copies(config, master, history)
+    shares = {s.entity_id: s.fraction for s in loaded.data.allocation}
+    assert shares == {"HCM": Decimal("0.5"), "HPC": Decimal("0.3"), "HPM": Decimal("0.2")}
+    assert {w.kind for w in loaded.warnings} == {"inactive_vendor"}  # Total row still 1
+
+
+def test_rehearsal_allocation_typo_still_stops_the_load(tmp_path: Path, config: Config) -> None:
+    master, history = _real_copies(tmp_path, config)
+
+    def edit(ws, col) -> None:
+        ws.cell(row=_row_of(ws, col("entity_id"), "HPM"), column=col("fraction")).value = 0.1
+
+    _edit(master, config, "allocation", edit)
+    with pytest.raises(ReferenceDataError) as exc:
+        _load_copies(config, master, history)
+    assert "sum to 0.85" in str(exc.value)
+
+
+def test_rehearsal_pending_coi_does_not_stop_the_load(tmp_path: Path, config: Config) -> None:
+    master, history = _real_copies(tmp_path, config)
+
+    def edit(ws, col) -> None:
+        ws.cell(row=_row_of(ws, col("vendor_id"), "V1010"), column=col("coi_expiration")).value = (
+            "pending"
+        )
+
+    _edit(master, config, "vendors", edit)
+    loaded = _load_copies(config, master, history)
+    fmt = config.settings.inputs.workbook_format
+    tri = loaded.data.vendors["V1010"]
+    assert tri.coi_expiration is None and tri.coi_note == "pending"
+    assert r.coi_status(tri, fmt) == "unreadable"  # not "not_applicable", not a date
+    assert not r.coi_not_applicable(tri, fmt)
+    (w,) = loaded.warnings_for("vendor_data_unreadable")
+    assert (w.key, w.field) == ("V1010", "coi_expiration") and "pending" in w.message
+    # Only that vendor is affected.
+    assert r.coi_status(loaded.data.vendors["V1008"], fmt) == "not_applicable"
+    assert r.coi_status(loaded.data.vendors["V1001"], fmt) == "date"
+    assert "V1010" in r.active_vendors(loaded.data, config.rules)
+    assert len(loaded.data.vendors) == 15
+
+
+def test_rehearsal_duplicate_vendor_still_stops_the_load(tmp_path: Path, config: Config) -> None:
+    master, history = _real_copies(tmp_path, config)
+
+    def edit(ws, col) -> None:
+        source = _row_of(ws, col("vendor_id"), "V1001")
+        target = ws.max_row + 1
+        for c in ws[source]:
+            ws.cell(row=target, column=c.column).value = c.value
+
+    _edit(master, config, "vendors", edit)
+    with pytest.raises(ReferenceDataError) as exc:
+        _load_copies(config, master, history)
+    assert "duplicate" in str(exc.value) and "'V1001'" in str(exc.value)
+
+
+def test_rehearsal_leaves_originals_untouched(config: Config) -> None:
+    """Runs last in this module: the real workbooks still load with the original values."""
+    ref = load_reference(config).data
+    assert ref.vendors["V1010"].coi_expiration == date(2026, 9, 15)
+    assert ref.vendors["V1003"].coi_expiration == date(2026, 12, 31)
+    assert "V1015" not in ref.vendors
+    assert {s.entity_id: s.fraction for s in ref.allocation}["HCM"] == Decimal("0.4")

@@ -86,7 +86,11 @@ WarningKind = Literal[
     "allocation_total",  # Allocation_Table Total row disagrees with the sum of the shares
     "amount_rounded",  # a money cell had fractions of a cent and was rounded
     "history_unmatched_id",  # a history ID (typed as text) is not in the master data
+    "vendor_data_unreadable",  # an optional vendor cell could not be read; field left unknown
 ]
+
+# What the vendor master says about a vendor's insurance certificate (see coi_status).
+CoiStatus = Literal["date", "not_applicable", "unreadable", "missing"]
 
 
 class LoadWarning(DataModel):
@@ -95,6 +99,7 @@ class LoadWarning(DataModel):
     kind: WarningKind
     sheet: str
     key: str | None = None  # the record it concerns, e.g. a vendor or project ID
+    field: str | None = None  # the model field it concerns, e.g. "coi_expiration"
     row: int | None = None
     message: str
 
@@ -268,6 +273,14 @@ class _NotApplicable:
     text: str
 
 
+@dataclass(frozen=True)
+class _Unreadable:
+    """A cell in a lenient column that could not be converted."""
+
+    text: str  # the cell as written
+    reason: str
+
+
 _ZERO_PAD = re.compile(r"0+")
 
 
@@ -399,8 +412,15 @@ Kind = Literal["text", "money", "fraction", "date", "flag", "list", "raw"]
 
 
 def _convert_row(
-    conv: _Converter, table: _Table, row: _Row, kinds: Mapping[str, Kind], workbook: str
+    conv: _Converter,
+    table: _Table,
+    row: _Row,
+    kinds: Mapping[str, Kind],
+    workbook: str,
+    lenient: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
+    """Convert one row. A bad cell stops the load, unless its field is lenient: then the
+    value is an _Unreadable for the sheet's own code to handle."""
     values: dict[str, Any] = {}
     for name, header in table.headers.items():
         cell = row.cells[name]
@@ -421,6 +441,9 @@ def _convert_row(
             else:  # raw: converted by the sheet's own code
                 values[name] = cell.value
         except _CellError as exc:
+            if name in lenient:
+                values[name] = _Unreadable(str(cell.value).strip(), str(exc))
+                continue
             raise ReferenceDataError(
                 f"{workbook}, sheet '{table.sheet}', row {row.number}, column '{header}': {exc}"
             ) from None
@@ -557,15 +580,7 @@ def _load_master_tables(
     cost_codes = simple("cost_codes", CostCode, "cost_code")
     cost_types = simple("cost_types", CostType, "cost_type_id")
 
-    # Vendors: a not-applicable COI (e.g. "N/A" for software vendors) is kept as coi_note.
-    table, rows = read("vendors")
-    vendor_records = []
-    for values, row in zip(rows, table.rows, strict=True):
-        coi = values.get("coi_expiration")
-        if isinstance(coi, _NotApplicable):
-            values = {**values, "coi_expiration": None, "coi_note": coi.text}
-        vendor_records.append(_build(Vendor, values, table, row, workbook))
-    vendors = _keyed(vendor_records, "vendor_id", table, workbook)
+    vendors = _load_vendors(wb, workbook, layout, conv, columns_key, reports)
 
     # Allocation: the Total row is not a share.
     table, rows = read("allocation", total_label=conv.fmt.allocation_total_label)
@@ -618,6 +633,83 @@ def _load_master_tables(
         history=[],
     )
     return _MasterTables(data=data, reports=reports, allocation_total=allocation_total)
+
+
+def _vendor_problem(
+    conv: _Converter, table: _Table, row: _Row, vendor_id: Any, name: str, reason: str
+) -> None:
+    conv.warnings.append(
+        LoadWarning(
+            kind="vendor_data_unreadable",
+            sheet=table.sheet,
+            key=str(vendor_id) if vendor_id else None,
+            field=name,
+            row=row.number,
+            message=f"vendor {vendor_id}, column '{table.headers[name]}': {reason}; "
+            f"left unknown",
+        )
+    )
+
+
+def _load_vendors(
+    wb: Workbook,
+    workbook: str,
+    layout: MasterDataWorkbook,
+    conv: _Converter,
+    columns_key: str,
+    reports: list[SheetReport],
+) -> dict[str, Vendor]:
+    """Vendors tab. A problem in one vendor's optional cell does not stop the load.
+
+    The field is left unknown (None) and a vendor_data_unreadable warning names the vendor,
+    so later rules hold only that vendor's documents. An unreadable COI keeps its text in
+    coi_note, so coi_status() says "unreadable" (not "not applicable", not "missing").
+    A not-applicable COI ("N/A") is kept as coi_note too. Required fields (ID, name,
+    status) and duplicate IDs still stop the load.
+    """
+    table = _read_table(
+        wb,
+        workbook,
+        layout.sheets.vendors,
+        layout.columns.vendors,
+        f"{columns_key}.vendors",
+    )
+    lenient = frozenset(
+        n for n, f in Vendor.model_fields.items() if not f.is_required() and n in table.headers
+    )
+    records = []
+    for row in table.rows:
+        values = _convert_row(conv, table, row, _kinds("vendors", table), workbook, lenient)
+        vendor_id = values.get("vendor_id")
+        coi = values.get("coi_expiration")
+        if isinstance(coi, _NotApplicable):
+            values["coi_expiration"], values["coi_note"] = None, coi.text
+        elif isinstance(coi, _Unreadable):
+            values["coi_expiration"], values["coi_note"] = None, coi.text
+            _vendor_problem(conv, table, row, vendor_id, "coi_expiration", coi.reason)
+        for name, value in list(values.items()):
+            if isinstance(value, (_Unreadable, _NotApplicable)):
+                reason = value.reason if isinstance(value, _Unreadable) else "not a value here"
+                values[name] = None
+                _vendor_problem(conv, table, row, vendor_id, name, f"{value.text!r}: {reason}")
+        try:
+            record = Vendor(**values)
+        except ValidationError as exc:
+            # Model checks (e.g. bank last 4 must be 4 digits) on optional fields: same rule.
+            bad = {str(e["loc"][0]) for e in exc.errors() if e["loc"]}
+            if not bad or not bad <= lenient:
+                record = _build(Vendor, values, table, row, workbook)  # raises with details
+            else:
+                for e in exc.errors():
+                    name = str(e["loc"][0])
+                    _vendor_problem(
+                        conv, table, row, vendor_id, name, f"{values[name]!r}: {e['msg']}"
+                    )
+                    values[name] = None
+                record = _build(Vendor, values, table, row, workbook)
+        records.append(record)
+    reports.append(table.report())
+    return _keyed(records, "vendor_id", table, workbook)
 
 
 def _period_start(cell: _Cell, fmt: WorkbookFormat, workbook: str, table: _Table, row: _Row) -> date:
@@ -1053,9 +1145,25 @@ def all_vendors(ref: ReferenceData) -> dict[str, Vendor]:
     return dict(ref.vendors)
 
 
-def coi_not_applicable(v: Vendor) -> bool:
-    """True when the COI cell said not applicable (e.g. "N/A"), as opposed to blank."""
-    return v.coi_expiration is None and v.coi_note is not None
+def coi_status(v: Vendor, fmt: WorkbookFormat) -> CoiStatus:
+    """What the vendor master says about the COI.
+
+    date            coi_expiration is set (compare it with the bill date)
+    not_applicable  the cell held a not-applicable marker such as "N/A" (software vendors)
+    unreadable      the cell held text that is not a date (e.g. "pending"); hold COI
+    missing         the cell was blank
+    """
+    if v.coi_expiration is not None:
+        return "date"
+    if v.coi_note is None:
+        return "missing"
+    markers = {m.casefold() for m in fmt.not_applicable_values}
+    return "not_applicable" if v.coi_note.strip().casefold() in markers else "unreadable"
+
+
+def coi_not_applicable(v: Vendor, fmt: WorkbookFormat) -> bool:
+    """True when the COI cell said not applicable (e.g. "N/A"), not blank or unreadable."""
+    return coi_status(v, fmt) == "not_applicable"
 
 
 # Projects, entities, departments ---------------------------------------------
