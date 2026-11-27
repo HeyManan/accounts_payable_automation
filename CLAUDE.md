@@ -1,4 +1,4 @@
-# CLAUDE.md — Account Payable Automation
+# CLAUDE.md — Accounts Payable Automation
 
 ## Project overview
 
@@ -7,10 +7,16 @@ It reads vendor invoice PDFs, matches them to POs/subcontracts, applies the AP p
 duplicates, and outputs a Sage Intacct import file, an Entrata handoff list, and an exception log for
 documents that must not be entered. It must be rerunnable without ever entering a bill twice.
 
+In the live review the tool is run unchanged on unseen invoices and a business rule is changed
+on the spot, so it must be config-driven and robust.
+
 Source of truth (read-only, never modify anything in folders ground_truth and input_batches):
 - `ground_truth/READ_ME_FIRST/Candidate_Brief.docx` — the task and deliverables
 - `ground_truth/AP_Policy/AP_Coding_Rules_and_Approval_Matrix.docx` — **the business rules; follow them exactly**
 - `ground_truth/Reference_Data/` master data, POs/subcontracts, output template (ERP_Import_template), bills already entered (ERP_History)
+- `input_batches/` — invoice PDFs to process, one subfolder per batch (e.g. `Invoice_Batch_01`, `Invoice_Batch_02_Rerun`)
+
+These paths are for orientation only. Code must read every path from `config/settings.yaml`.
 
 ## Code rules
 
@@ -32,6 +38,7 @@ Source of truth (read-only, never modify anything in folders ground_truth and in
 5. **Keep `core/` logic free of CLI/printing** so it can be wrapped by an API later. The CLI is a thin layer.
 6. Python 3.11+, `.venv`, dependencies in `pyproject.toml`, type hints, pydantic models for data,
    small pure functions, `pytest` tests for every rule. Tests must not call the LLM.
+7. `.env` and `.venv/` must be git-ignored.
 
 ## Layout
 
@@ -45,7 +52,7 @@ reference/ state/ cache/ runs/   generated at runtime (PO index, ledger, LLM cac
 ## Working across sessions
 
 This project is built over several independent sessions. At the start of each session:
-- Read `README.md` and `ASSUMPTIONS.md`, and look at the existing code before writing new code.
+- Read `README.md` and `ASSUMPTIONS.md` (create them if missing), and look at the existing code first.
 - Reuse existing config keys, models and module interfaces; don't rename or restructure them unless
   the task asks for it.
 
@@ -54,3 +61,20 @@ Before ending a session:
 - Update `README.md` if setup, commands or config changed, and `ASSUMPTIONS.md` for any new assumption.
 - Append a short entry to `AI_USAGE_LOG.md` (required deliverable): the task, what was built, what was
   corrected.
+
+## Commit rules
+
+- One branch per task: `task-<NN>-<short-name>` (e.g. `task-01-config`), created from `main`.
+  Merge to `main` only after tests pass and I've reviewed it.
+- Commit only when `pytest` passes. Never commit broken code.
+- Small, logical commits; one concern per commit (e.g. config files, then loader, then tests).
+- Message format (Conventional Commits):
+  `<type>(<scope>): <short summary in present tense, ≤ 72 chars>`
+  types: feat, fix, test, docs, refactor, chore
+  scope: the module or area, e.g. config, extract, rules, dedupe
+  Add a body (blank line after the summary) explaining what and why when it isn't obvious.
+- Never commit: `.env`, `.venv/`, API keys, `state/`, `runs/`, `cache/`
+  (generated evidence is committed only in Task 12, deliberately).
+- Never modify or commit changes to `ground_truth/` or `input_batches/`.
+- Don't rewrite history on `main` (no force push, no amending pushed commits).
+- Ask before committing if the change touches modules outside the current task.
