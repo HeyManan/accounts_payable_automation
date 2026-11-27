@@ -34,6 +34,9 @@ gl:
   retainage_account: "20500"                  # Policy §3 retainage line, §5 "negative line to GL 20500"
   one_time_services_account: "65010"         # Policy §2 one-time services post 100% to HCM on 65010
   one_time_services_entity: HCM               # Policy §2 "post them 100% to HCM"
+  # GL_Intacct usage notes that contain this text mark a system-controlled account. At load
+  # time the accounts so marked must equal forbidden_accounts below, or the run stops.
+  forbidden_note_marker: System controlled
   forbidden_accounts:                         # never code a bill line here (inclusive ranges)
     - from: "20000"                           # GL_Intacct usage note; Field_Guide ACCT_NO "Never 20000"
       to: "20000"
@@ -118,9 +121,18 @@ exception_codes:
     route: AP Manager
 
 # ---------------------------------------------------------------------------
+# Vendor master and periods: Policy §7, §8 (values as written in the workbook)
+# ---------------------------------------------------------------------------
+vendors:
+  active_status: Active                       # Policy §8 "Use only Active vendor IDs"
+periods:
+  open_status: Open                           # Policy §7 Periods tab status of an open period
+
+# ---------------------------------------------------------------------------
 # Rounding: Policy §2 and §4
 # ---------------------------------------------------------------------------
 rounding:
   quantum: "0.01"                             # Policy §2, §4 "rounded to the cent"
+  mode: ROUND_HALF_UP                         # Python decimal rounding mode (half a cent rounds up)
   tax_difference_to: largest_line             # Policy §4 tax rounding difference on the largest line
   allocation_difference_to_entity: HCM        # Policy §2 allocation rounding difference on the HCM line

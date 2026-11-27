@@ -106,18 +106,174 @@ class MasterDataSheets(_StrictModel):
     periods: str
 
 
+class SheetColumns(_StrictModel):
+    """Model field -> column header for one sheet. None = the workbook has no such column."""
+
+    def headers(self) -> dict[str, str]:
+        """Field -> header for the columns the workbook has (None entries left out)."""
+        return {k: v for k, v in self.model_dump().items() if v is not None}
+
+    @model_validator(mode="after")
+    def _unique_headers(self) -> SheetColumns:
+        seen: dict[str, str] = {}
+        for field, header in self.headers().items():
+            key = " ".join(header.split()).casefold()
+            if key in seen:
+                raise ValueError(f"header '{header}' is mapped to both {seen[key]} and {field}")
+            seen[key] = field
+        return self
+
+
+class EntityColumns(SheetColumns):
+    entity_id: str
+    legal_name: str
+    role: str
+    entity_type: str
+    ap_system: str
+
+
+class ProjectColumns(SheetColumns):
+    project_id: str
+    name: str
+    state: str
+    owner_entity: str
+    ap_posting_entity: str
+    status: str
+    ap_system: str
+    approver: str
+
+
+class DepartmentColumns(SheetColumns):
+    department_id: str
+    name: str
+    primary_entity: str
+
+
+class IntacctGLColumns(SheetColumns):
+    acct_no: str
+    name: str
+    account_type: str
+    system: str
+    usage_notes: str
+
+
+class EntrataGLColumns(SheetColumns):
+    gl_account: str
+    name: str
+
+
+class CostCodeColumns(SheetColumns):
+    cost_code: str
+    description: str
+    allowed_cost_types: str
+
+
+class CostTypeColumns(SheetColumns):
+    cost_type_id: str
+    description: str
+    cogs_account: str
+
+
+class VendorColumns(SheetColumns):
+    vendor_id: str
+    name: str
+    status: str
+    vendor_type: str
+    is_1099: str
+    terms: str
+    remit_address: str
+    phone: str
+    email: str | None  # the vendor master has no email column today
+    bank_last4: str
+    coi_expiration: str
+    w9_on_file: str
+    lien_waiver_required: str
+    default_gl: str
+    owner_dept: str
+    notes: str
+
+
+class AllocationColumns(SheetColumns):
+    entity_id: str
+    fraction: str
+
+
+class PeriodColumns(SheetColumns):
+    label: str
+    status: str
+
+
+class MasterDataColumns(_StrictModel):
+    entities: EntityColumns
+    projects: ProjectColumns
+    departments: DepartmentColumns
+    gl_intacct: IntacctGLColumns
+    gl_entrata: EntrataGLColumns
+    cost_codes: CostCodeColumns
+    cost_types: CostTypeColumns
+    vendors: VendorColumns
+    allocation: AllocationColumns
+    periods: PeriodColumns
+
+
 class MasterDataWorkbook(_StrictModel):
     path: ProjectPath
     sheets: MasterDataSheets
+    columns: MasterDataColumns
 
 
 class HistorySheets(_StrictModel):
     bill_history: str
 
 
+class BillHistoryColumns(SheetColumns):
+    record_id: str
+    system: str
+    vendor_id: str
+    vendor_name: str
+    bill_no: str
+    doc_type: str
+    bill_date: str
+    entity: str
+    project_id: str
+    task_id: str
+    cost_type_id: str
+    primary_gl: str
+    reference: str
+    gross_amount: str
+    retainage: str
+    bill_total: str
+    status: str
+    entered_on: str
+
+
+class HistoryColumns(_StrictModel):
+    bill_history: BillHistoryColumns
+
+
 class HistoryWorkbook(_StrictModel):
     path: ProjectPath
     sheets: HistorySheets
+    columns: HistoryColumns
+
+
+class WorkbookFormat(_StrictModel):
+    """How values are written in the reference workbooks."""
+
+    date_formats: list[str] = Field(min_length=1)
+    period_label_format: str
+    true_values: list[str] = Field(min_length=1)
+    false_values: list[str] = Field(min_length=1)
+    not_applicable_values: list[str]
+    list_separator: str = Field(min_length=1)
+    allocation_total_label: str
+
+    @model_validator(mode="after")
+    def _disjoint_flags(self) -> WorkbookFormat:
+        both = {v.casefold() for v in self.true_values} & {v.casefold() for v in self.false_values}
+        if both:
+            raise ValueError(f"values listed as both true and false: {sorted(both)}")
+        return self
 
 
 class ImportTemplateSheets(_StrictModel):
@@ -138,6 +294,7 @@ class Inputs(_StrictModel):
     master_data: MasterDataWorkbook
     history: HistoryWorkbook
     import_template: ImportTemplateWorkbook
+    workbook_format: WorkbookFormat
     contracts_dir: ProjectPath
     contract_glob: str
     invoice_batches: dict[str, ProjectPath] = Field(min_length=1)
@@ -227,6 +384,7 @@ class GLRules(_StrictModel):
     retainage_account: GLAccount
     one_time_services_account: GLAccount
     one_time_services_entity: str
+    forbidden_note_marker: str  # GL_Intacct usage-note text that marks a forbidden account
     forbidden_accounts: list[GLRange]
 
 
@@ -294,8 +452,30 @@ class ExceptionCodes(_StrictModel):
         return self
 
 
+class VendorRules(_StrictModel):
+    active_status: str  # Vendors tab Status of a usable vendor (Policy §8)
+
+
+class PeriodRules(_StrictModel):
+    open_status: str  # Periods tab Status of an open period (Policy §7)
+
+
+# Names of the decimal module's rounding modes (decimal.ROUND_HALF_UP == "ROUND_HALF_UP").
+RoundingMode = Literal[
+    "ROUND_HALF_UP",
+    "ROUND_HALF_EVEN",
+    "ROUND_HALF_DOWN",
+    "ROUND_UP",
+    "ROUND_DOWN",
+    "ROUND_CEILING",
+    "ROUND_FLOOR",
+    "ROUND_05UP",
+]
+
+
 class Rounding(_StrictModel):
     quantum: Money
+    mode: RoundingMode
     tax_difference_to: Literal["largest_line"]
     allocation_difference_to_entity: str
 
@@ -312,6 +492,8 @@ class Rules(_StrictModel):
     po_matching: POMatching
     approvals: Approvals
     exception_codes: ExceptionCodes
+    vendors: VendorRules
+    periods: PeriodRules
     rounding: Rounding
 
 

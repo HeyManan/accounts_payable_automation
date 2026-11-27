@@ -25,11 +25,104 @@ inputs:
       vendors: Vendors
       allocation: Allocation_Table
       periods: Periods
+    # Model field -> column header, per sheet. Columns are found by header text (case and
+    # extra spaces ignored), never by position, so a renamed column is an edit here.
+    # null = the workbook has no such column (the field stays empty).
+    columns:
+      entities:
+        entity_id: ENTITY_ID
+        legal_name: Legal Name
+        role: Role
+        entity_type: Entity Type
+        ap_system: AP System
+      projects:
+        project_id: PROJECT_ID
+        name: Project Name
+        state: State
+        owner_entity: Owner Entity
+        ap_posting_entity: AP Posting Entity
+        status: Status
+        ap_system: AP System
+        approver: Approver
+      departments:
+        department_id: DEPARTMENT_ID
+        name: Department
+        primary_entity: Primary Entity
+      gl_intacct:
+        acct_no: ACCT_NO
+        name: Account Name
+        account_type: Type
+        system: System
+        usage_notes: Usage Notes
+      gl_entrata:
+        gl_account: Entrata GL
+        name: Account Name
+      cost_codes:
+        cost_code: COST_CODE
+        description: Description
+        allowed_cost_types: Allowed Cost Types
+      cost_types:
+        cost_type_id: COST_TYPE_ID
+        description: Description
+        cogs_account: COGS Account
+      vendors:
+        vendor_id: VENDOR_ID
+        name: Vendor Name
+        status: Status
+        vendor_type: Vendor Type
+        is_1099: "1099"
+        terms: Terms
+        remit_address: Remit Address
+        phone: Phone of Record
+        email: null                       # the vendor master has no email column today
+        bank_last4: Bank Acct Last 4
+        coi_expiration: COI Expiration
+        w9_on_file: W9 on File
+        lien_waiver_required: Lien Waiver Required
+        default_gl: Default GL
+        owner_dept: Owner Dept
+        notes: Notes
+      allocation:
+        entity_id: ENTITY_ID
+        fraction: Allocation %
+      periods:
+        label: Period
+        status: Status
 
   history:
     path: ground_truth/ERP_History/Previously_Entered_Bills.xlsx
     sheets:
       bill_history: Bill_History
+    columns:
+      bill_history:
+        record_id: Record
+        system: System
+        vendor_id: VENDOR_ID
+        vendor_name: Vendor Name
+        bill_no: Bill / Invoice No
+        doc_type: Doc Type
+        bill_date: Bill Date
+        entity: Entity
+        project_id: PROJECT_ID
+        task_id: TASK_ID
+        cost_type_id: COST_TYPE_ID
+        primary_gl: Primary GL
+        reference: Reference
+        gross_amount: Gross Amount
+        retainage: Retainage
+        bill_total: Bill Total
+        status: Status
+        entered_on: Entered On
+
+  # How values are written in the reference workbooks.
+  workbook_format:
+    date_formats: ["%Y-%m-%d", "%m/%d/%Y"]   # tried in order for dates stored as text
+    period_label_format: "%B %Y"             # Periods tab label, e.g. "October 2026"
+    true_values: ["Y", "Yes"]                # Y/N columns (case ignored)
+    false_values: ["N", "No"]
+    not_applicable_values: ["N/A"]           # e.g. COI for software vendors: not applicable, not missing
+    list_separator: ","                      # Cost_Codes "Allowed Cost Types", e.g. "S, M"
+    allocation_total_label: Total            # Allocation_Table row that is a total, not a share
 
   import_template:
     path: ground_truth/ERP_Import_Template/AP_Bill_Import_Template.xlsx

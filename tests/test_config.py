@@ -157,6 +157,9 @@ def test_load_config_has_no_side_effects_on_outputs(tmp_path: Path) -> None:
         "llm.model",
         "llm.temperature",
         "inputs.master_data.sheets.vendors",
+        "inputs.master_data.columns.vendors.phone",
+        "inputs.history.columns.bill_history.bill_total",
+        "inputs.workbook_format.date_formats",
         "inputs.history.path",
         "inputs.invoice_batches",
         "outputs.ledger_file",
@@ -188,6 +191,10 @@ def test_missing_settings_key_names_the_key(tmp_path: Path, key: str) -> None:
         "exception_codes.duplicate.code",
         "exception_codes.bank_change.route",
         "rounding.allocation_difference_to_entity",
+        "rounding.mode",
+        "gl.forbidden_note_marker",
+        "vendors.active_status",
+        "periods.open_status",
     ],
 )
 def test_missing_rules_key_names_the_key(tmp_path: Path, key: str) -> None:
@@ -229,6 +236,32 @@ def test_reversed_gl_range_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as exc:
         load_config(SETTINGS, _write_rules(tmp_path, data))
     assert "gl.forbidden_accounts.0" in str(exc.value)
+
+
+def test_header_mapped_twice_is_rejected(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    cols = data["inputs"]["master_data"]["columns"]["vendors"]
+    cols["phone"] = cols["name"].upper()  # same header, different case
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write_settings(tmp_path, data), RULES)
+    assert "inputs.master_data.columns.vendors" in str(exc.value)
+    assert "name and phone" in str(exc.value)
+
+
+def test_unknown_column_field_is_rejected(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    data["inputs"]["master_data"]["columns"]["vendors"]["fax"] = "Fax"
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write_settings(tmp_path, data), RULES)
+    assert "inputs.master_data.columns.vendors.fax" in str(exc.value)
+
+
+def test_unknown_rounding_mode_is_rejected(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    data["rounding"]["mode"] = "ROUND_NEAREST"
+    with pytest.raises(ConfigError) as exc:
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert "rounding.mode" in str(exc.value)
 
 
 def test_duplicate_exception_code_is_rejected(tmp_path: Path) -> None:
@@ -342,7 +375,7 @@ def test_api_key_loaded_from_env_file(tmp_path: Path) -> None:
 
 
 def _setting_tokens() -> set[str]:
-    """Folder, file and sheet names (and the model name) defined in settings.yaml."""
+    """Folder, file, sheet and column names, value formats and the model name in settings.yaml."""
     raw = _raw(SETTINGS)
     values: list[str] = []
 
@@ -380,10 +413,21 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return ids
 
 
+def _export_list_ids(tree: ast.AST) -> set[int]:
+    """String constants in `__all__ = [...]`: exported identifiers, not values."""
+    ids = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
+        ):
+            ids |= {id(c) for c in ast.walk(node.value) if isinstance(c, ast.Constant)}
+    return ids
+
+
 def find_hardcoded(source: str, tokens: set[str]) -> list[str]:
-    """String literals (docstrings excluded) that contain a configured name."""
+    """String literals (docstrings and __all__ excluded) that contain a configured name."""
     tree = ast.parse(source)
-    skip = _docstring_ids(tree)
+    skip = _docstring_ids(tree) | _export_list_ids(tree)
     hits = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
@@ -413,6 +457,14 @@ def test_scanner_detects_a_planted_literal() -> None:
     tokens = _setting_tokens()
     folder = Path(next(iter(_raw(SETTINGS)["inputs"]["invoice_batches"].values()))).name
     planted = f'"""Docstring mentioning {folder} is fine."""\nX = "data/{folder}"\n'
+    hits = find_hardcoded(planted, tokens)
+    assert len(hits) == 1 and "line 2" in hits[0]
+
+
+def test_scanner_detects_a_planted_column_header() -> None:
+    tokens = _setting_tokens()
+    header = _raw(SETTINGS)["inputs"]["master_data"]["columns"]["vendors"]["bank_last4"]
+    planted = f'__all__ = ["Vendor"]\nCOL = "{header}"\n'
     hits = find_hardcoded(planted, tokens)
     assert len(hits) == 1 and "line 2" in hits[0]
 
