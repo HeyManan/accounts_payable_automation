@@ -1,0 +1,451 @@
+"""Load and validate all configuration in one place.
+
+settings.yaml -> Settings (locations, environment, LLM, logging)
+rules.yaml    -> Rules    (AP policy values)
+.env          -> secrets  (API key)
+
+Every key is required. A missing, unknown or invalid key raises ConfigError naming the key.
+There are no silent defaults.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Sequence
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    model_validator,
+)
+
+_ROOT_CONTEXT_KEY = "project_root"
+
+
+class ConfigError(Exception):
+    """Raised when configuration is missing, unreadable or invalid."""
+
+
+# ---------------------------------------------------------------------------
+# Shared field types
+# ---------------------------------------------------------------------------
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        str_strip_whitespace=True,
+        str_min_length=1,
+        populate_by_name=True,
+    )
+
+
+def _reject_float(value: Any) -> Any:
+    if isinstance(value, float):
+        raise ValueError(f"money must be a quoted string such as '{value:.2f}', not a float")
+    return value
+
+
+def _non_negative(value: Decimal) -> Decimal:
+    if not value.is_finite() or value < 0:
+        raise ValueError("must be a non-negative amount")
+    return value
+
+
+Money = Annotated[Decimal, BeforeValidator(_reject_float), AfterValidator(_non_negative)]
+
+
+def _resolve_against_root(value: Path, info: ValidationInfo) -> Path:
+    root = (info.context or {}).get(_ROOT_CONTEXT_KEY)
+    if root is None:
+        raise ValueError("project root is not known; load settings through load_config()")
+    return value if value.is_absolute() else (root / value).resolve()
+
+
+ProjectPath = Annotated[Path, AfterValidator(_resolve_against_root)]
+
+
+def _digits(value: str) -> str:
+    if not value.isdigit():
+        raise ValueError("GL account must contain digits only")
+    return value
+
+
+GLAccount = Annotated[str, AfterValidator(_digits)]
+
+
+# ---------------------------------------------------------------------------
+# settings.yaml
+# ---------------------------------------------------------------------------
+
+
+class MasterDataSheets(_StrictModel):
+    readme: str
+    entities: str
+    projects: str
+    departments: str
+    gl_intacct: str
+    gl_entrata: str
+    cost_codes: str
+    cost_types: str
+    vendors: str
+    allocation: str
+    periods: str
+
+
+class MasterDataWorkbook(_StrictModel):
+    path: ProjectPath
+    sheets: MasterDataSheets
+
+
+class HistorySheets(_StrictModel):
+    bill_history: str
+
+
+class HistoryWorkbook(_StrictModel):
+    path: ProjectPath
+    sheets: HistorySheets
+
+
+class ImportTemplateSheets(_StrictModel):
+    field_guide: str
+    intacct_import: str
+    example_completed: str
+    entrata_handoff: str
+
+
+class ImportTemplateWorkbook(_StrictModel):
+    path: ProjectPath
+    sheets: ImportTemplateSheets
+
+
+class Inputs(_StrictModel):
+    brief: ProjectPath
+    policy: ProjectPath
+    master_data: MasterDataWorkbook
+    history: HistoryWorkbook
+    import_template: ImportTemplateWorkbook
+    contracts_dir: ProjectPath
+    contract_glob: str
+    invoice_batches: dict[str, ProjectPath] = Field(min_length=1)
+    invoice_glob: str
+
+
+class Outputs(_StrictModel):
+    runs_dir: ProjectPath
+    state_dir: ProjectPath
+    ledger_file: str
+    reference_dir: ProjectPath
+    cache_dir: ProjectPath
+
+
+class LLMSettings(_StrictModel):
+    provider: str
+    model: str
+    max_tokens: PositiveInt
+    temperature: float | None = Field(ge=0, le=1)
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None
+    api_key_env: str
+
+
+class LoggingSettings(_StrictModel):
+    execution_log_file: str
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
+
+class Settings(_StrictModel):
+    project_root: Path
+    env_file: ProjectPath
+    inputs: Inputs
+    outputs: Outputs
+    llm: LLMSettings
+    logging: LoggingSettings
+
+    @property
+    def ledger_path(self) -> Path:
+        return self.outputs.state_dir / self.outputs.ledger_file
+
+
+# ---------------------------------------------------------------------------
+# rules.yaml
+# ---------------------------------------------------------------------------
+
+
+class CategoryRule(_StrictModel):
+    project_status: str | None
+    system: str
+    entity: str | None
+    department: str | None
+
+
+class Categories(_StrictModel):
+    construction: CategoryRule
+    stabilized: CategoryRule
+    corporate: CategoryRule
+
+    @model_validator(mode="after")
+    def _check(self) -> Categories:
+        for name in ("construction", "stabilized"):
+            if getattr(self, name).project_status is None:
+                raise ValueError(f"{name}.project_status is required")
+        for name in ("construction", "corporate"):
+            if getattr(self, name).entity is None:
+                raise ValueError(f"{name}.entity is required")
+        if self.construction.department is None:
+            raise ValueError("construction.department is required")
+        if self.construction.project_status == self.stabilized.project_status:
+            raise ValueError("construction and stabilized must use different project_status values")
+        return self
+
+
+class GLRange(_StrictModel):
+    from_: GLAccount = Field(alias="from")
+    to: GLAccount
+    reason: str
+
+    @model_validator(mode="after")
+    def _ordered(self) -> GLRange:
+        if int(self.from_) > int(self.to):
+            raise ValueError("'from' must not be greater than 'to'")
+        return self
+
+
+class GLRules(_StrictModel):
+    retainage_account: GLAccount
+    one_time_services_account: GLAccount
+    one_time_services_entity: str
+    forbidden_accounts: list[GLRange]
+
+
+class POMatching(_StrictModel):
+    over_po_tolerance: Money
+    service_agreement_fee_tolerance: Money
+
+
+class PrimaryApprover(_StrictModel):
+    source: Literal["projects_tab", "department_head", "fixed"]
+    title: str | None
+
+    @model_validator(mode="after")
+    def _title_when_needed(self) -> PrimaryApprover:
+        if self.source != "projects_tab" and self.title is None:
+            raise ValueError(f"title is required when source is '{self.source}'")
+        return self
+
+
+class AdditionalApprover(_StrictModel):
+    title: str
+    threshold: Money
+    basis: Literal["gross_work", "bill_total"]
+
+
+class ApprovalRule(_StrictModel):
+    primary: PrimaryApprover
+    additional: list[AdditionalApprover]
+
+
+class Approvals(_StrictModel):
+    construction: ApprovalRule
+    stabilized: ApprovalRule
+    corporate: ApprovalRule
+    vendor_credit: ApprovalRule
+
+
+class ExceptionCode(_StrictModel):
+    code: str
+    meaning: str
+    route: str
+
+
+class ExceptionCodes(_StrictModel):
+    """Exception codes keyed by purpose, so code never names a code literal (Policy §12)."""
+
+    duplicate: ExceptionCode
+    no_po: ExceptionCode
+    over_po: ExceptionCode
+    unapproved_change_order: ExceptionCode
+    lien_waiver_missing: ExceptionCode
+    coi_expired: ExceptionCode
+    new_vendor: ExceptionCode
+    bank_change: ExceptionCode
+    other: ExceptionCode
+
+    @model_validator(mode="after")
+    def _unique_codes(self) -> ExceptionCodes:
+        seen: dict[str, str] = {}
+        for purpose in type(self).model_fields:
+            code = getattr(self, purpose).code
+            if code in seen:
+                raise ValueError(f"code '{code}' is used by both {seen[code]} and {purpose}")
+            seen[code] = purpose
+        return self
+
+
+class Rounding(_StrictModel):
+    quantum: Money
+    tax_difference_to: Literal["largest_line"]
+    allocation_difference_to_entity: str
+
+    @model_validator(mode="after")
+    def _positive_quantum(self) -> Rounding:
+        if self.quantum <= 0:
+            raise ValueError("quantum must be greater than zero")
+        return self
+
+
+class Rules(_StrictModel):
+    categories: Categories
+    gl: GLRules
+    po_matching: POMatching
+    approvals: Approvals
+    exception_codes: ExceptionCodes
+    rounding: Rounding
+
+
+# ---------------------------------------------------------------------------
+# Combined config
+# ---------------------------------------------------------------------------
+
+
+class Config(_StrictModel):
+    settings: Settings
+    rules: Rules
+    api_key: SecretStr | None  # None when the env var is unset; see require_api_key()
+
+    def require_api_key(self) -> str:
+        """Return the LLM API key, or fail naming the env var that must be set."""
+        if self.api_key is None:
+            raise ConfigError(
+                f"environment variable {self.settings.llm.api_key_env} is not set "
+                f"(put it in {self.settings.env_file})"
+            )
+        return self.api_key.get_secret_value()
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ConfigError(f"config file not found: {path}")
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path.name}: invalid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name}: top level must be a mapping of keys")
+    return data
+
+
+def _format_errors(exc: ValidationError, source: Path) -> str:
+    lines = [f"invalid config in {source.name}:"]
+    for err in exc.errors():
+        key = ".".join(str(part) for part in err["loc"]) or "<root>"
+        if err["type"] == "missing":
+            msg = "missing required key"
+        elif err["type"] == "extra_forbidden":
+            msg = "unknown key"
+        else:
+            msg = err["msg"]
+        lines.append(f"  - {key}: {msg}")
+    return "\n".join(lines)
+
+
+def _resolve_project_root(raw: dict[str, Any], settings_path: Path) -> Path:
+    value = raw.get("project_root")
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(
+            f"invalid config in {settings_path.name}:\n  - project_root: missing required key"
+        )
+    root = Path(value)
+    return root if root.is_absolute() else (settings_path.parent / root).resolve()
+
+
+def _input_paths(settings: Settings) -> list[tuple[str, Path, bool]]:
+    """(key, path, is_dir) for every input location that must exist."""
+    i = settings.inputs
+    items = [
+        ("inputs.brief", i.brief, False),
+        ("inputs.policy", i.policy, False),
+        ("inputs.master_data.path", i.master_data.path, False),
+        ("inputs.history.path", i.history.path, False),
+        ("inputs.import_template.path", i.import_template.path, False),
+        ("inputs.contracts_dir", i.contracts_dir, True),
+    ]
+    items += [(f"inputs.invoice_batches.{name}", p, True) for name, p in i.invoice_batches.items()]
+    return items
+
+
+def _check_inputs_exist(settings: Settings, source: Path) -> None:
+    problems = []
+    for key, path, is_dir in _input_paths(settings):
+        ok = path.is_dir() if is_dir else path.is_file()
+        if not ok:
+            kind = "folder" if is_dir else "file"
+            problems.append(f"  - {key}: {kind} not found: {path}")
+    if problems:
+        raise ConfigError("\n".join([f"invalid config in {source.name}:", *problems]))
+
+
+def _override_batches(settings: Settings, inbox: Sequence[str | Path]) -> Settings:
+    batches: dict[str, Path] = {}
+    for item in inbox:
+        path = Path(item).expanduser().resolve()
+        if not path.is_dir():
+            raise ConfigError(f"inbox override: folder not found: {path}")
+        if path.name in batches:
+            raise ConfigError(f"inbox override: two inbox folders share the name '{path.name}'")
+        batches[path.name] = path
+    if not batches:
+        raise ConfigError("inbox override: at least one folder is required")
+    inputs = settings.inputs.model_copy(update={"invoice_batches": batches})
+    return settings.model_copy(update={"inputs": inputs})
+
+
+def load_config(
+    settings_path: str | Path,
+    rules_path: str | Path,
+    inbox_override: Sequence[str | Path] | None = None,
+) -> Config:
+    """Load, resolve and validate settings, rules and secrets.
+
+    Relative paths in settings resolve against project_root, which itself resolves against
+    the folder holding the settings file. inbox_override (paths relative to the current
+    directory) replaces inputs.invoice_batches for this run.
+    """
+    settings_path = Path(settings_path).resolve()
+    rules_path = Path(rules_path).resolve()
+
+    raw_settings = _read_yaml(settings_path)
+    root = _resolve_project_root(raw_settings, settings_path)
+    raw_settings = {**raw_settings, "project_root": str(root)}
+    try:
+        settings = Settings.model_validate(raw_settings, context={_ROOT_CONTEXT_KEY: root})
+    except ValidationError as exc:
+        raise ConfigError(_format_errors(exc, settings_path)) from exc
+
+    if inbox_override is not None:
+        settings = _override_batches(settings, inbox_override)
+    _check_inputs_exist(settings, settings_path)
+
+    raw_rules = _read_yaml(rules_path)
+    try:
+        rules = Rules.model_validate(raw_rules)
+    except ValidationError as exc:
+        raise ConfigError(_format_errors(exc, rules_path)) from exc
+
+    if settings.env_file.is_file():
+        load_dotenv(settings.env_file, override=False)
+    key = os.environ.get(settings.llm.api_key_env, "").strip()
+
+    return Config(settings=settings, rules=rules, api_key=SecretStr(key) if key else None)

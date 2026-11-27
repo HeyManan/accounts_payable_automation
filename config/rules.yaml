@@ -1,0 +1,126 @@
+# rules.yaml: AP policy values from AP_Coding_Rules_and_Approval_Matrix.docx ("Policy §N").
+#
+# Only values that are NOT already in the master data workbook belong here.
+# Vendors, projects, GL lists, cost codes, cost types, allocation %, approvers per project
+# and period status are read from Hillpointe_Master_Data.xlsx at run time.
+#
+# Money values are quoted strings so they load as exact decimals (floats are rejected).
+# "threshold" means the rule applies when the amount is strictly greater than it ("exceeds").
+
+# ---------------------------------------------------------------------------
+# Systems and entities: Policy §2
+# ---------------------------------------------------------------------------
+categories:
+  construction:                               # Policy §2 "Construction job cost"
+    project_status: Active Construction       # Projects tab Status value that selects this category
+    system: Sage Intacct
+    entity: HPC                               # "HPC ... regardless of who the invoice is addressed to"
+    department: OPS                           # "OPS (Operations)"
+  stabilized:                                 # Policy §2 "Stabilized community"
+    project_status: Stabilized Operations
+    system: Entrata
+    entity: null                              # owner entity on the Projects tab (read from workbook)
+    department: null                          # "Not used in Entrata"
+  corporate:                                  # Policy §2 "Corporate": no project
+    project_status: null                      # identified by having no project
+    system: Sage Intacct
+    entity: HCM                               # or split per Allocation_Table for shared software
+    department: null                          # requesting dept, or vendor Owner Dept (from workbook)
+
+# ---------------------------------------------------------------------------
+# GL rules
+# ---------------------------------------------------------------------------
+gl:
+  retainage_account: "20500"                  # Policy §3 retainage line, §5 "negative line to GL 20500"
+  one_time_services_account: "65010"         # Policy §2 one-time services post 100% to HCM on 65010
+  one_time_services_entity: HCM               # Policy §2 "post them 100% to HCM"
+  forbidden_accounts:                         # never code a bill line here (inclusive ranges)
+    - from: "20000"                           # GL_Intacct usage note; Field_Guide ACCT_NO "Never 20000"
+      to: "20000"
+      reason: AP control account, system controlled
+    - from: "25000"                           # GL_Intacct usage note; Field_Guide "or the 25000 series"
+      to: "25120"
+      reason: Due To / Due From affiliates, system controlled
+
+# ---------------------------------------------------------------------------
+# PO and contract matching: Policy §6
+# ---------------------------------------------------------------------------
+po_matching:
+  over_po_tolerance: "500.00"                 # Policy §6 hold OVERPO when billed-to-date exceeds PO by more than $500
+  service_agreement_fee_tolerance: "0.00"     # Policy §6 "must match the monthly fee" (0.00 = exact match)
+
+# ---------------------------------------------------------------------------
+# Approval matrix: Policy §13
+# primary.source: projects_tab   -> Approver column on the Projects tab
+#                 department_head -> head of the requesting / owner department
+#                 fixed           -> the title given
+# additional[].basis: gross_work  -> gross work billed (before retainage)
+#                     bill_total  -> total of the bill / invoice
+# ---------------------------------------------------------------------------
+approvals:
+  construction:                               # Policy §13 "Construction job cost"
+    primary: {source: projects_tab, title: null}
+    additional:
+      - {title: VP Construction, threshold: "100000.00", basis: gross_work}
+  stabilized:                                 # Policy §13 "Stabilized community"
+    primary: {source: projects_tab, title: null}
+    additional:
+      - {title: Regional Property Manager, threshold: "5000.00", basis: bill_total}
+  corporate:                                  # Policy §13 "Corporate"
+    primary: {source: department_head, title: Department head}
+    additional:
+      - {title: CFO, threshold: "25000.00", basis: bill_total}
+  vendor_credit:                              # Policy §13 "Vendor credits (Adjustment)"
+    primary: {source: fixed, title: AP Manager review}
+    additional: []
+
+# ---------------------------------------------------------------------------
+# Exception codes: Policy §12
+# ---------------------------------------------------------------------------
+# Keyed by purpose so code refers to e.g. rules.exception_codes.duplicate and never to a
+# code literal. Rename a code or change a route here without touching code. Codes must be unique.
+exception_codes:
+  duplicate:                                  # Policy §10, §12
+    code: DUP
+    meaning: Already entered in Intacct or Entrata, or in a prior run
+    route: AP Manager
+  no_po:                                      # Policy §6, §12
+    code: NOPO
+    meaning: No PO or subcontract reference, or project cannot be confirmed
+    route: Project Manager
+  over_po:                                    # Policy §6, §12
+    code: OVERPO
+    meaning: Exceeds remaining PO balance by more than the over-PO tolerance
+    route: Project Manager and Supply Chain
+  unapproved_change_order:                    # Policy §5, §12
+    code: UNAPPCO
+    meaning: Bills a change order that is not executed
+    route: Project Manager; return to subcontractor
+  lien_waiver_missing:                        # Policy §5, §12
+    code: LIEN
+    meaning: Required lien waiver missing
+    route: Construction Compliance (Projects & Compliance)
+  coi_expired:                                # Policy §5, §12
+    code: COI
+    meaning: Vendor insurance certificate expired
+    route: Construction Compliance (Projects & Compliance)
+  new_vendor:                                 # Policy §8, §12
+    code: NEWVEND
+    meaning: Vendor not in the vendor master
+    route: Vendor Master team
+  bank_change:                                # Policy §8, §12
+    code: BANKCHG
+    meaning: Payment instructions or contact details differ from the vendor master
+    route: Treasury
+  other:                                      # Policy §11, §12
+    code: OTHER
+    meaning: Anything else that needs a person. Explain it.
+    route: AP Manager
+
+# ---------------------------------------------------------------------------
+# Rounding: Policy §2 and §4
+# ---------------------------------------------------------------------------
+rounding:
+  quantum: "0.01"                             # Policy §2, §4 "rounded to the cent"
+  tax_difference_to: largest_line             # Policy §4 tax rounding difference on the largest line
+  allocation_difference_to_entity: HCM        # Policy §2 allocation rounding difference on the HCM line
