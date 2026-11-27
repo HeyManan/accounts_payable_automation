@@ -195,6 +195,8 @@ def test_missing_settings_key_names_the_key(tmp_path: Path, key: str) -> None:
         "gl.forbidden_note_marker",
         "vendors.active_status",
         "periods.open_status",
+        "periods.future_status",
+        "periods.future_dated_action",
     ],
 )
 def test_missing_rules_key_names_the_key(tmp_path: Path, key: str) -> None:
@@ -262,6 +264,22 @@ def test_unknown_rounding_mode_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as exc:
         load_config(SETTINGS, _write_rules(tmp_path, data))
     assert "rounding.mode" in str(exc.value)
+
+
+def test_future_dated_action_default_and_values(config: Config, tmp_path: Path) -> None:
+    assert config.rules.periods.future_dated_action == "hold"
+    data = _raw(RULES)
+    data["periods"]["future_dated_action"] = "post_to_open"
+    cfg = load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert cfg.rules.periods.future_dated_action == "post_to_open"
+
+
+def test_unknown_future_dated_action_is_rejected(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    data["periods"]["future_dated_action"] = "post_to_future"
+    with pytest.raises(ConfigError) as exc:
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert "periods.future_dated_action" in str(exc.value)
 
 
 def test_duplicate_exception_code_is_rejected(tmp_path: Path) -> None:

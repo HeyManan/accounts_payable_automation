@@ -458,6 +458,15 @@ class VendorRules(_StrictModel):
 
 class PeriodRules(_StrictModel):
     open_status: str  # Periods tab Status of an open period (Policy §7)
+    future_status: str  # Periods tab Status of a period not yet open
+    # What to do with a bill dated in a Future period (Policy §7, §1; ASSUMPTIONS #43).
+    future_dated_action: Literal["hold", "post_to_open"]
+
+    @model_validator(mode="after")
+    def _distinct_statuses(self) -> PeriodRules:
+        if self.open_status.casefold() == self.future_status.casefold():
+            raise ValueError("open_status and future_status must differ")
+        return self
 
 
 # Names of the decimal module's rounding modes (decimal.ROUND_HALF_UP == "ROUND_HALF_UP").
