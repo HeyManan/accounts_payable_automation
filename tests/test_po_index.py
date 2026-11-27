@@ -8,6 +8,7 @@ No test calls the LLM.
 
 from __future__ import annotations
 
+import ast
 import json
 import shutil
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,7 @@ import yaml
 from ap_automation.config import Config, load_config
 from ap_automation.core import po_index as pi
 from ap_automation.core.po_index import (
+    InactivePurchaseDocError,
     POIndexError,
     POIndexSync,
     PurchaseDocParseError,
@@ -27,13 +29,15 @@ from ap_automation.core.po_index import (
     Word,
     get_purchase_doc,
     sync_po_index,
+    usable_purchase_doc,
 )
 from ap_automation.core.reference import load_reference
 from ap_automation.log import ExecutionLogger
 from ap_automation.models import PurchaseDoc, PurchaseDocIndexEntry, ReferenceData
-from tests.pdf_render import drop_line_starting, replace_word, rewrite_pdf
+from tests.pdf_render import chain, drop_line_starting, replace_word, rewrite_pdf
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC = REPO_ROOT / "src" / "ap_automation"
 SETTINGS = REPO_ROOT / "config" / "settings.yaml"
 RULES = REPO_ROOT / "config" / "rules.yaml"
 
@@ -372,8 +376,9 @@ def test_unparseable_file_warns_and_the_rest_index(folder: Folder) -> None:
     assert result.counts["added"] == 12
     assert result.skipped == ["notes.txt", "~$PO2410315-014.pdf"]
     (warning,) = result.warnings
-    assert warning.kind == "unreadable" and warning.message.startswith("Scan_0001.pdf: ")
-    assert "Scan_0001.pdf" not in result.index.entries
+    assert warning.kind == "unreadable" and warning.message.startswith("Scan_0001.pdf: not indexed")
+    assert warning.files == ["Scan_0001.pdf"] and warning.doc_no is None
+    assert "Scan_0001.pdf" not in result.index.entries  # number never read: no entry
 
 
 def test_document_without_a_template_title_is_unreadable(folder: Folder) -> None:
@@ -381,6 +386,7 @@ def test_document_without_a_template_title_is_unreadable(folder: Folder) -> None
     result = folder.sync()
     (warning,) = result.warnings
     assert warning.kind == "unreadable" and "template title" in warning.message
+    assert "PO2410315-019.pdf" not in result.index.entries  # template unknown: no number
 
 
 @pytest.mark.parametrize(
@@ -406,14 +412,21 @@ def test_document_without_a_template_title_is_unreadable(folder: Folder) -> None
          "unknown_project", "unknown_cost_code", "cost_type_not_allowed", "revised_contract",
          "unclear_co_status", "fee_components"],
 )
-def test_invalid_document_is_not_indexed(folder: Folder, doc_no: str, edit, problem: str) -> None:
+def test_invalid_document_is_stored_inactive(
+    folder: Folder, doc_no: str, edit, problem: str
+) -> None:
+    """A parsed document that fails validation is kept as an inactive entry with the reason."""
     name = folder.edit(doc_no, edit).name
     result = folder.sync()
     assert result.failed == [name]
     assert result.counts["added"] == 11
-    assert get_purchase_doc(result.index, doc_no) is None
+    entry = _inactive(result, doc_no)
+    assert entry.source_file == name and problem in entry.inactive_reason
+    assert entry.parse_error is None and entry.doc.lines  # the parsed document is kept
+    assert entry.deactivated_at == entry.indexed_at == folder.time
     (warning,) = [w for w in result.warnings if w.kind == "invalid"]
-    assert warning.source_file == name and warning.message.startswith(f"{name}: ")
+    assert warning.source_file == name
+    assert warning.message.startswith(f"{name}: indexed as inactive: ")
     assert problem in warning.message
 
 
@@ -433,6 +446,8 @@ def test_changed_file_that_fails_deactivates_the_old_entry(folder: Folder) -> No
     entry = result.index.entries[name]
     assert entry.active is False and "PO lines sum" in entry.inactive_reason
     assert _inactive(result, "PO2410315-014") == entry
+    assert entry.doc.total == Decimal("26000.00")  # the current file, as a rebuild would read it
+    assert entry.deactivated_at == entry.indexed_at == folder.time
     (warning,) = result.warnings
     assert warning.message.startswith(f"{name}: made inactive: PO lines sum")
 
@@ -497,10 +512,56 @@ def test_unchanged_doc_failing_recheck_stays_inactive_with_reason(
     assert _doc(back, "PO2410315-014").total == Decimal("25000.00")
 
 
+def test_first_time_validation_failure_is_indexed_inactive(
+    folder: Folder, ref: ReferenceData, parse_calls: list[str]
+) -> None:
+    """ASSUMPTIONS #51: a document seen for the first time whose vendor is Inactive gets an
+    inactive entry, the same as one that was active before (no 'PO not found')."""
+    folder.ref = _with_vendor_status(ref, "V1002", "Inactive")
+    result = folder.sync()  # empty index: every file is new
+    entry = _inactive(result, "PO2410315-014")
+    assert entry.inactive_reason == "vendor V1002 is Inactive in the vendor master"
+    assert entry.doc.total == Decimal("25000.00") and entry.parse_error is None
+    assert result.failed == ["PO2410315-014.pdf"] and result.counts["added"] == 11
+    (warning,) = result.warnings
+    assert warning.message == (
+        "PO2410315-014.pdf: indexed as inactive: vendor V1002 is Inactive in the vendor master")
+
+    # once the vendor is active again the saved entry is reused, not parsed, and active
+    parse_calls.clear()
+    folder.ref = ref
+    back = folder.sync()
+    assert back.added == ["PO2410315-014.pdf"] and parse_calls == []
+    assert _doc(back, "PO2410315-014") == entry.doc
+
+
+def test_parse_failure_after_the_number_is_read_is_indexed_inactive(
+    folder: Folder, parse_calls: list[str]
+) -> None:
+    # "PO Total" relabelled: the total row now reads as a stray row inside the line table
+    name = folder.edit("PO2410315-019", replace_word("Total", "Sum")).name
+    result = folder.sync()
+    entry = _inactive(result, "PO2410315-019")
+    assert entry.parse_error == (
+        "line 'PO Sum $52,000.00' has no line_no but has text in amount, cost_code, cost_type")
+    assert entry.inactive_reason == f"cannot be parsed: {entry.parse_error}"
+    assert (entry.doc.doc_type, entry.doc.lines, entry.doc.total, entry.doc.vendor_id) == (
+        "purchase_order", [], None, None)  # only the number and type were read
+    (warning,) = result.warnings
+    assert warning.kind == "unreadable" and warning.doc_no == "PO2410315-019"
+    assert warning.message.startswith(f"{name}: indexed as inactive: cannot be parsed")
+    # a file that failed to parse is parsed again next time; the entry is unchanged
+    parse_calls.clear()
+    again = folder.sync()
+    assert parse_calls == [name]
+    assert again.index.entries[name] == entry
+
+
 def test_lookup_returns_none_only_for_unknown_numbers(folder: Folder) -> None:
+    (folder.dir / "Scan_0001.pdf").write_bytes(b"not a pdf")
     folder.edit("PO2410315-014", replace_word("$25,000.00", "$26,000.00"))
-    result = folder.sync()  # a new file that fails is never indexed
-    assert get_purchase_doc(result.index, "PO2410315-014") is None
+    result = folder.sync()
+    assert get_purchase_doc(result.index, "PO2410315-014") is not None  # inactive, flagged
     assert get_purchase_doc(result.index, "PO9999999-001") is None
 
 
@@ -509,9 +570,115 @@ def test_duplicate_document_numbers_index_neither(folder: Folder) -> None:
     shutil.copy(folder.path("PO2410315-014"), copy)
     result = folder.sync()
     assert result.failed == ["PO2410315-014.pdf", "PO2410315-014_copy.pdf"]
-    assert {w.kind for w in result.warnings} == {"duplicate_doc_no"}
-    assert get_purchase_doc(result.index, "PO2410315-014") is None
+    (warning,) = result.warnings  # one warning naming both files
+    assert warning.kind == "duplicate_doc_no" and warning.doc_no == "PO2410315-014"
+    assert warning.files == ["PO2410315-014.pdf", "PO2410315-014_copy.pdf"]
+    assert warning.message.startswith("PO2410315-014.pdf, PO2410315-014_copy.pdf: ")
+    assert "neither is indexed" in warning.message
+    assert get_purchase_doc(result.index, "PO2410315-014") is None  # neither has an entry
     assert result.counts["added"] == 11
+
+
+def test_duplicate_of_an_active_entry_deactivates_it(folder: Folder) -> None:
+    folder.sync()
+    shutil.copy(folder.path("PO2410315-014"), folder.dir / "PO2410315-014_copy.pdf")
+    result = folder.sync()
+    entry = _inactive(result, "PO2410315-014")
+    assert entry.inactive_reason == (
+        "document number PO2410315-014 is also in PO2410315-014_copy.pdf")
+    assert "PO2410315-014_copy.pdf" not in result.index.entries
+
+
+def _comparable(result: POIndexSync) -> dict[str, dict]:
+    """Entries without their timestamps (a rebuild runs at a different time)."""
+    return {
+        name: e.model_dump(mode="json", exclude={"indexed_at", "deactivated_at"})
+        for name, e in result.index.entries.items()
+    }
+
+
+def test_rebuild_from_scratch_matches_incremental_sync(
+    folder: Folder, ref: ReferenceData, tmp_path: Path
+) -> None:
+    folder.sync()  # all 12 active
+    # then, before the next run:
+    folder.edit("PO2410315-011", replace_word("Open", "Closed"))  # changed, valid
+    folder.edit("PO2410315-014", replace_word("$25,000.00", "$26,000.00"))  # changed, invalid
+    folder.edit("PO2410315-019", replace_word("Total", "Sum"))  # parse fails, number known
+    rewrite_pdf(  # new file, invalid (unknown vendor)
+        _src(folder.config, "PO241088-009"), folder.dir / "PO241088-010.pdf",
+        chain(replace_word("PO241088-009", "PO241088-010"), replace_word("(V1003)", "(V9999)")),
+    )
+    rewrite_pdf(  # new file, valid
+        _src(folder.config, "PO241088-022"), folder.dir / "PO241088-023.pdf",
+        replace_word("PO241088-022", "PO241088-023"),
+    )
+    (folder.dir / "Scan_0001.pdf").write_bytes(b"not a pdf")  # number never read
+    folder.path("SA-PGATH-2026").unlink()  # removed
+    folder.ref = _with_vendor_status(ref, "V1011", "Inactive")  # unchanged SA now invalid
+
+    incremental = folder.sync()
+    rebuild = sync_po_index(
+        folder.config, folder.ref, contracts_dir=folder.dir,
+        index_path=tmp_path / "rebuild" / folder.index.name, clock=lambda: folder.time,
+    )
+
+    removed = "SA-PGATH-2026_Service_Agreement.pdf"
+    inc, reb = _comparable(incremental), _comparable(rebuild)
+    assert set(inc) - set(reb) == {removed}  # history of a removed file: incremental only
+    del inc[removed]
+    assert inc == reb
+    assert sorted(incremental.failed) == sorted(rebuild.failed)
+    assert {n: e["active"] for n, e in reb.items() if not e["active"]} == {
+        "PO2410315-014.pdf": False, "PO2410315-019.pdf": False, "PO241088-010.pdf": False,
+        "SA-PGSIM-2026_Service_Agreement.pdf": False,
+    }
+    assert "Scan_0001.pdf" not in reb
+
+
+def test_inactive_entries_cannot_be_used_for_coding_or_balances(
+    folder: Folder, ref: ReferenceData
+) -> None:
+    """Inactive entries explain holds only: their lines and amounts are not reachable
+    through the index API, and no code outside the index module reads `entry.doc`."""
+    folder.ref = _with_vendor_status(ref, "V1002", "Inactive")
+    result = folder.sync()
+    entry = _inactive(result, "PO2410315-014")
+    assert entry.doc.lines and entry.doc.total  # the data is there, for the audit trail...
+
+    with pytest.raises(InactivePurchaseDocError, match="vendor V1002 is Inactive"):
+        usable_purchase_doc(entry)  # ...but the only accessor refuses it
+    assert "PO2410315-014" not in {d.doc_no for d in pi.active_purchase_docs(result.index)}
+    active = get_purchase_doc(result.index, "PO2410315-008")
+    assert usable_purchase_doc(active) is active.doc
+
+
+ENTRY_MODULES = {SRC / "core" / "po_index.py", SRC / "models" / "purchase.py"}
+
+
+def _doc_attribute_uses(source: str) -> list[int]:
+    """Lines that read an attribute named `doc` (an index entry's document)."""
+    return [
+        node.lineno for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute) and node.attr == "doc"
+    ]
+
+
+def test_scanner_detects_entry_doc_access() -> None:
+    planted = "def f(entry):\n    return entry.doc.lines\n"
+    assert _doc_attribute_uses(planted) == [2]
+
+
+def test_only_the_index_module_reads_entry_documents() -> None:
+    """Coding, matching and PO balance code must go through usable_purchase_doc() or
+    active_purchase_docs(), which never return an inactive entry's document."""
+    hits = [
+        f"{py.relative_to(REPO_ROOT)}:{line}"
+        for py in sorted(SRC.rglob("*.py")) if py not in ENTRY_MODULES
+        for line in _doc_attribute_uses(py.read_text(encoding="utf-8"))
+    ]
+    assert hits == [], "use usable_purchase_doc(entry) instead of entry.doc:\n" + "\n".join(hits)
+
 
 
 def test_project_in_doc_no_mismatch_warns_but_indexes(folder: Folder) -> None:

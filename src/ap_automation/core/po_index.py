@@ -2,7 +2,8 @@
 
     result = sync_po_index(config, reference, logger)   # at the start of every run
     entry = get_purchase_doc(result.index, "SC2410315-06")   # None if never indexed
-    if entry is not None and entry.active: doc = entry.doc   # else entry.inactive_reason
+    if entry is not None and entry.active: doc = usable_purchase_doc(entry)
+    # else: hold with entry.inactive_reason; never use an inactive entry's lines or amounts
 
 The documents use Hillpointe's own fixed templates, so they are read with plain PDF text
 extraction (pdfplumber), not the LLM. How each template is printed (title, field labels,
@@ -24,7 +25,9 @@ Reading a document:
   unreadable makes the document fail with a message naming it.
 
 Validation against the reference data (validate_purchase_doc) decides whether a parsed
-document is indexed. A document that fails is left out with a warning; the others index.
+document is active. A document that fails is stored as an inactive entry with the failure
+as its reason, so a hold can be explained; one whose number could not even be read gets no
+entry. Either way there is a warning, and the other documents still index.
 
 The index (settings: outputs.reference_dir / outputs.po_index_file) keeps one entry per
 file. sync_po_index compares SHA-256 digests: new and changed files are parsed, unchanged
@@ -76,7 +79,22 @@ class POIndexError(Exception):
 
 
 class PurchaseDocParseError(ValueError):
-    """A purchase document could not be read into a PurchaseDoc."""
+    """A purchase document could not be read into a PurchaseDoc.
+
+    `doc_no` and `doc_type` are set when the template and the document number were read
+    before the failure, so the index can still record the document as inactive.
+    """
+
+    def __init__(
+        self, message: str, *, doc_no: str | None = None, doc_type: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.doc_no = doc_no
+        self.doc_type = doc_type
+
+
+class InactivePurchaseDocError(LookupError):
+    """An inactive index entry was asked for its document's lines or amounts."""
 
 
 def _utc_now() -> datetime:
@@ -695,8 +713,15 @@ _PARSERS: dict[str, Callable[[Sequence[TextLine], ContractLayout], dict[str, Any
 def parse_lines(
     lines: Sequence[TextLine], layout: ContractLayout, source_file: str, sha256: str
 ) -> PurchaseDoc:
-    """Parse extracted text lines of one document into a PurchaseDoc."""
+    """Parse extracted text lines of one document into a PurchaseDoc.
+
+    A failure after the template and document number were read carries both on the error.
+    """
     doc_type = detect_template(lines, layout)
+    try:
+        doc_no = read_field(lines, getattr(layout, doc_type).fields.doc_no, layout)
+    except PurchaseDocParseError:
+        doc_no = None  # e.g. the label printed twice: the number is not known
     try:
         values = _PARSERS[doc_type](lines, layout)
         return PurchaseDoc(
@@ -710,7 +735,9 @@ def parse_lines(
         problems = "; ".join(
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
         )
-        raise PurchaseDocParseError(problems) from exc
+        raise PurchaseDocParseError(problems, doc_no=doc_no, doc_type=doc_type) from exc
+    except PurchaseDocParseError as exc:
+        raise PurchaseDocParseError(str(exc), doc_no=doc_no, doc_type=doc_type) from exc
 
 
 def parse_purchase_doc(path: Path, sha256: str, layout: ContractLayout) -> PurchaseDoc:
@@ -735,9 +762,10 @@ POIndexWarningKind = Literal[
 
 class POIndexWarning(DataModel):
     kind: POIndexWarningKind
-    source_file: str
+    source_file: str  # the first of `files`
+    files: list[str]  # every file the warning concerns (two or more for duplicates)
     doc_no: str | None = None
-    message: str  # starts with the file name
+    message: str  # starts with the file names
 
 
 @dataclass
@@ -978,26 +1006,33 @@ class POIndexSync(DataModel):
         }
 
 
-@dataclass
-class _Candidate:
-    doc: PurchaseDoc
-    status: Literal["added", "updated", "unchanged"]
-
-
 _REMOVED = "file removed from the contracts folder"
 
 
-def _failure_text(
-    name: str, old: Mapping[str, PurchaseDocIndexEntry], failed: Mapping[str, str]
-) -> str:
-    """Warning text: an entry that was active is made inactive; otherwise not indexed."""
-    prev = old.get(name)
-    action = "made inactive" if prev is not None and prev.active else "not indexed"
-    return f"{action}: {failed[name]}"
+@dataclass
+class _Outcome:
+    """What this sync found for one file in the folder."""
+
+    doc: PurchaseDoc | None  # None: nothing to store (number unknown, or duplicate number)
+    active: bool
+    reason: str | None = None  # why it is not active
+    parse_error: str | None = None
 
 
-def _warning(kind: POIndexWarningKind, name: str, doc_no: str | None, text: str) -> POIndexWarning:
-    return POIndexWarning(kind=kind, source_file=name, doc_no=doc_no, message=f"{name}: {text}")
+def _warning(
+    kind: POIndexWarningKind, names: Sequence[str], doc_no: str | None, text: str
+) -> POIndexWarning:
+    return POIndexWarning(
+        kind=kind, source_file=names[0], files=list(names), doc_no=doc_no,
+        message=f"{', '.join(names)}: {text}",
+    )
+
+
+def _action(prev: PurchaseDocIndexEntry | None, stored: bool) -> str:
+    """How a failure lands in the index, for the warning text."""
+    if prev is not None and prev.active:
+        return "made inactive"
+    return "indexed as inactive" if stored else "not indexed"
 
 
 def _read_or_reuse(
@@ -1006,14 +1041,105 @@ def _read_or_reuse(
     prev: PurchaseDocIndexEntry | None,
     reuse: bool,
     layout: ContractLayout,
-) -> _Candidate:
-    """Reuse the saved document when the file is unchanged, else parse the file."""
-    if reuse and prev is not None and prev.source_sha256 == sha:
-        return _Candidate(prev.doc, "unchanged" if prev.active else "added")
-    doc = parse_purchase_doc(path, sha, layout)
-    if prev is None or not prev.active:
-        return _Candidate(doc, "added")
-    return _Candidate(doc, "unchanged" if doc == prev.doc else "updated")
+) -> PurchaseDoc:
+    """The saved document when the file is unchanged and was fully parsed, else a new parse."""
+    if reuse and prev is not None and prev.source_sha256 == sha and prev.parse_error is None:
+        return prev.doc
+    return parse_purchase_doc(path, sha, layout)
+
+
+def _deactivate(prev: PurchaseDocIndexEntry, reason: str, now: datetime) -> PurchaseDocIndexEntry:
+    """prev made (or kept) inactive with this reason; an earlier deactivated_at is kept."""
+    if prev.active:
+        return prev.model_copy(
+            update={"active": False, "deactivated_at": now, "inactive_reason": reason}
+        )
+    if prev.inactive_reason != reason:
+        return prev.model_copy(update={"inactive_reason": reason})
+    return prev
+
+
+def _inactive_entry(
+    prev: PurchaseDocIndexEntry | None,
+    doc: PurchaseDoc,
+    reason: str,
+    parse_error: str | None,
+    now: datetime,
+) -> PurchaseDocIndexEntry:
+    """Inactive entry for a document read in this sync that may not be used."""
+    if prev is not None and prev.doc == doc and prev.parse_error == parse_error:
+        return _deactivate(prev, reason, now)  # same document as saved
+    return PurchaseDocIndexEntry(
+        source_file=doc.source_file,
+        source_sha256=doc.source_sha256,
+        indexed_at=now,
+        active=False,
+        deactivated_at=now,
+        inactive_reason=reason,
+        parse_error=parse_error,
+        doc=doc,
+    )
+
+
+def _read_file(
+    file: Path,
+    prev: PurchaseDocIndexEntry | None,
+    reuse: bool,
+    config: Config,
+    reference: ReferenceData,
+    warnings: list[POIndexWarning],
+) -> _Outcome:
+    """Parse (or reuse) and validate one file, appending its warnings."""
+    name = file.name
+    try:
+        sha = file_sha256(file)
+        doc = _read_or_reuse(file, sha, prev, reuse, config.settings.inputs.contract_layout)
+    except OSError as exc:
+        reason = f"cannot be read: {exc}"
+        warnings.append(_warning("unreadable", [name], None, f"{_action(prev, False)}: {reason}"))
+        return _Outcome(None, False, reason)
+    except PurchaseDocParseError as exc:
+        reason = f"cannot be parsed: {exc}"
+        skeleton = None
+        if exc.doc_no is not None and exc.doc_type in get_args(PurchaseDocType):
+            skeleton = PurchaseDoc(
+                doc_no=exc.doc_no, doc_type=exc.doc_type, source_file=name, source_sha256=sha
+            )
+        text = f"{_action(prev, skeleton is not None)}: {reason}"
+        warnings.append(_warning("unreadable", [name], exc.doc_no, text))
+        return _Outcome(skeleton, False, reason, parse_error=str(exc))
+
+    check = validate_purchase_doc(doc, reference, config)
+    for kind, text in check.warnings:
+        warnings.append(_warning(kind, [name], doc.doc_no, text))
+    if check.errors:
+        reason = "; ".join(check.errors)
+        warnings.append(_warning("invalid", [name], doc.doc_no, f"{_action(prev, True)}: {reason}"))
+        return _Outcome(doc, False, reason)
+    return _Outcome(doc, True)
+
+
+def _reject_duplicates(
+    outcomes: dict[str, _Outcome], warnings: list[POIndexWarning]
+) -> None:
+    """Documents that would be active under the same number: neither is indexed."""
+    groups: dict[str, list[str]] = {}
+    for name, out in outcomes.items():
+        if out.active and out.doc is not None:
+            groups.setdefault(doc_no_key(out.doc.doc_no), []).append(name)
+    for names in groups.values():
+        if len(names) < 2:
+            continue
+        doc_no = outcomes[names[0]].doc.doc_no  # type: ignore[union-attr]
+        for name in names:
+            others = ", ".join(n for n in names if n != name)
+            outcomes[name] = _Outcome(None, False, f"document number {doc_no} is also in {others}")
+        warnings.append(
+            _warning(
+                "duplicate_doc_no", names, doc_no,
+                f"document number {doc_no} is printed in {len(names)} files; neither is indexed",
+            )
+        )
 
 
 def _log_sync(logger: ExecutionLogger | None, result: POIndexSync) -> None:
@@ -1023,6 +1149,7 @@ def _log_sync(logger: ExecutionLogger | None, result: POIndexSync) -> None:
         "index_file": str(result.index_path),
         "counts": result.counts,
         "active_documents": sum(1 for e in result.index.entries.values() if e.active),
+        "inactive_documents": sum(1 for e in result.index.entries.values() if not e.active),
         "added": result.added,
         "updated": result.updated,
         "deactivated": result.deactivated,
@@ -1046,11 +1173,13 @@ def sync_po_index(
 
     new file -> parse, validate, add; changed file (SHA-256 differs) -> parse, validate,
     replace; unchanged -> reuse the saved entry (validated again, not parsed again);
-    file removed -> entry kept, marked inactive; parse or validation failure -> warning,
-    and the file is not indexed, or, if it had an active entry (e.g. an unchanged PO whose
-    vendor is now Inactive), that entry is kept and marked inactive with the failure as its
-    inactive_reason. An inactive entry that validates again becomes active again.
-    Paths default to settings.yaml; the overrides exist for tests.
+    file removed -> entry kept, marked inactive.
+    Validation failure (new, changed, unchanged or rebuilt) -> the document is stored as an
+    inactive entry with the failure as inactive_reason. Parse failure after the document
+    number was read -> inactive entry holding only number and type, with parse_error. Parse
+    failure before that, or a duplicate number -> no new entry (an earlier entry for that
+    file is kept, inactive). Every failure gives a warning. An inactive entry that validates
+    again becomes active again. Paths default to settings.yaml; the overrides are for tests.
     """
     inputs = config.settings.inputs
     layout = inputs.contract_layout
@@ -1069,78 +1198,42 @@ def sync_po_index(
     reuse = saved is not None and saved.parser_fingerprint == fingerprint
 
     files, skipped = contract_files(folder, inputs.contract_glob, inputs.ignore_file_prefixes)
-    candidates: dict[str, _Candidate] = {}
-    failed: dict[str, str] = {}
     warnings: list[POIndexWarning] = []
-
-    for file in files:
-        name = file.name
-        try:
-            cand = _read_or_reuse(file, file_sha256(file), old.get(name), reuse, layout)
-        except (PurchaseDocParseError, OSError) as exc:
-            failed[name] = f"cannot be parsed: {exc}"
-            warnings.append(_warning("unreadable", name, None, _failure_text(name, old, failed)))
-            continue
-        check = validate_purchase_doc(cand.doc, reference, config)
-        for kind, text in check.warnings:
-            warnings.append(_warning(kind, name, cand.doc.doc_no, text))
-        if check.errors:
-            failed[name] = "; ".join(check.errors)
-            warnings.append(
-                _warning("invalid", name, cand.doc.doc_no, _failure_text(name, old, failed))
-            )
-            continue
-        candidates[name] = cand
-
-    by_doc_no: dict[str, list[str]] = {}
-    for name, cand in candidates.items():
-        by_doc_no.setdefault(doc_no_key(cand.doc.doc_no), []).append(name)
-    for names in by_doc_no.values():
-        if len(names) < 2:
-            continue
-        for name in names:
-            others = ", ".join(n for n in names if n != name)
-            failed[name] = f"document number {candidates[name].doc.doc_no} is also in {others}"
-            warnings.append(
-                _warning(
-                    "duplicate_doc_no", name, candidates[name].doc.doc_no,
-                    _failure_text(name, old, failed),
-                )
-            )
-            del candidates[name]
+    outcomes = {
+        f.name: _read_file(f, old.get(f.name), reuse, config, reference, warnings) for f in files
+    }
+    _reject_duplicates(outcomes, warnings)
 
     entries: dict[str, PurchaseDocIndexEntry] = {}
     status: dict[str, list[str]] = {"added": [], "updated": [], "unchanged": []}
-    for name, cand in candidates.items():
+    for name, out in outcomes.items():
         prev = old.get(name)
-        keep_time = cand.status == "unchanged" and prev is not None
-        entries[name] = PurchaseDocIndexEntry(
-            source_file=name,
-            source_sha256=cand.doc.source_sha256,
-            indexed_at=prev.indexed_at if keep_time and prev is not None else now,
-            active=True,
-            doc=cand.doc,
-        )
-        status[cand.status].append(name)
+        if out.active and out.doc is not None:
+            if prev is None or not prev.active:
+                state = "added"
+            else:
+                state = "unchanged" if prev.doc == out.doc else "updated"
+            entries[name] = PurchaseDocIndexEntry(
+                source_file=name,
+                source_sha256=out.doc.source_sha256,
+                indexed_at=prev.indexed_at if state == "unchanged" and prev else now,
+                active=True,
+                doc=out.doc,
+            )
+            status[state].append(name)
+        elif out.doc is not None:
+            assert out.reason is not None
+            entries[name] = _inactive_entry(prev, out.doc, out.reason, out.parse_error, now)
+        elif prev is not None:
+            assert out.reason is not None
+            entries[name] = _deactivate(prev, out.reason, now)
 
-    present = {f.name for f in files}
     deactivated = []
     for name, prev in old.items():
-        if name in entries:
-            continue
-        # Every file still in the folder is either a candidate or failed, so a file that is
-        # not failed here was removed.
-        reason = failed.get(name, _REMOVED)
-        if prev.active:
-            entries[name] = prev.model_copy(
-                update={"active": False, "deactivated_at": now, "inactive_reason": reason}
-            )
-            if name not in present:
+        if name not in outcomes:  # the file is no longer in the folder
+            if prev.active:
                 deactivated.append(name)
-        elif prev.inactive_reason != reason:  # still inactive, for a different reason now
-            entries[name] = prev.model_copy(update={"inactive_reason": reason})
-        else:
-            entries[name] = prev
+            entries[name] = _deactivate(prev, _REMOVED, now)
 
     entries = dict(sorted(entries.items()))
     if saved is not None and saved.entries == entries and saved.parser_fingerprint == fingerprint:
@@ -1156,7 +1249,7 @@ def sync_po_index(
         updated=status["updated"],
         unchanged=status["unchanged"],
         deactivated=sorted(deactivated),
-        failed=sorted(failed),
+        failed=sorted(n for n, out in outcomes.items() if not out.active),
         skipped=skipped,
         warnings=warnings,
     )
@@ -1173,7 +1266,7 @@ def get_purchase_doc(index: PurchaseDocIndex, doc_no: str) -> PurchaseDocIndexEn
     """The index entry with this exact number (case and surrounding spaces ignored).
 
     Returns the entry, not just the document, so the caller sees whether it may be used:
-    - `entry.active` True: the document may be matched (`entry.doc`).
+    - `entry.active` True: the document may be matched (`usable_purchase_doc(entry)`).
     - `entry.active` False: the document is known but must not be billed against;
       `entry.inactive_reason` says why (e.g. "vendor V1002 is Inactive in the vendor
       master", "file removed from the contracts folder"). Matching holds the invoice with
@@ -1191,6 +1284,21 @@ def get_purchase_doc(index: PurchaseDocIndex, doc_no: str) -> PurchaseDocIndexEn
     return max(matches, key=lambda e: (e.deactivated_at or e.indexed_at, e.indexed_at))
 
 
+def usable_purchase_doc(entry: PurchaseDocIndexEntry) -> PurchaseDoc:
+    """The document of an active entry: the only way to its lines and amounts.
+
+    Inactive entries explain holds only. Their lines and amounts must never feed coding,
+    PO balance or over-PO checks, so asking for them raises InactivePurchaseDocError with
+    the reason (which the caller can use as the hold reason).
+    """
+    if not entry.active:
+        raise InactivePurchaseDocError(
+            f"{entry.doc.doc_no} ({entry.source_file}) is inactive and may not be used for "
+            f"coding or PO balance checks: {entry.inactive_reason}"
+        )
+    return entry.doc
+
+
 def active_purchase_docs(index: PurchaseDocIndex) -> list[PurchaseDoc]:
-    """Every document that may be matched, in file-name order."""
+    """Every document that may be matched, in file-name order (inactive entries excluded)."""
     return [e.doc for e in index.entries.values() if e.active]
