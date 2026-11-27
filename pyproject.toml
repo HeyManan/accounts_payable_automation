@@ -9,6 +9,7 @@ description = "Hillpointe Accounts Payable automation: invoice PDFs to Sage Inta
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "openpyxl>=3.1",
     "pydantic>=2.6",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
