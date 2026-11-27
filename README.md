@@ -135,7 +135,12 @@ Total row label, and the Periods label format.
 - Money goes cell value → `Decimal` → `rules.yaml rounding` (quantum and mode). No float is
   kept. A value with fractions of a cent is rounded and reported as a warning.
 - A COI of `N/A` becomes `coi_expiration = None` and `coi_note = "N/A"` (not applicable). A
-  blank COI is missing. `coi_not_applicable(vendor)` tells them apart.
+  blank COI is missing. Other text (e.g. "pending") is kept in `coi_note` and reported as a
+  warning. `coi_status(vendor, fmt)` returns `date`, `not_applicable`, `unreadable` or
+  `missing`.
+- A bad optional cell on one vendor (COI text, a Y/N cell reading "maybe", a 3-digit bank
+  last 4) does not stop the load. The field is left unknown and a `vendor_data_unreadable`
+  warning names the vendor, so only that vendor's documents are held later.
 - The table ends at its first blank row or its Total row. Rows below it must be single-cell
   notes (the history footnotes, the allocation note). They are skipped and logged. Other
   data below the table stops the load rather than being dropped.
@@ -149,13 +154,13 @@ Total row label, and the Periods label format.
 | A project's owner or posting entity is not on Entities | A cost code allows an unknown cost type; a vendor default GL or owner dept is unknown |
 | A cost type's COGS account is not on GL_Intacct | The Allocation Total row disagrees with the shares |
 | A `rules.yaml` entity, department or GL is not in the master data | Not exactly one open period |
-| Duplicate IDs; unreadable dates, flags or numbers; a numeric history ID that matches nothing | A text history ID that is not in the master data |
+| Duplicate IDs; a missing required vendor field; an unreadable cell outside the Vendors tab; a numeric history ID that matches nothing | A text history ID that is not in the master data; an unreadable optional vendor cell (field left unknown) |
 
 One execution-log event (`step: reference_load`) is written per workbook, with rows loaded
 and skipped per sheet, the skipped rows and the warnings. The result is `OK`, `WARN` or `ERROR`.
 
 **Lookups** are pure functions in `core/reference.py` that take the `ReferenceData`:
-`vendor`, `active_vendors`, `all_vendors`, `is_active_vendor`, `coi_not_applicable`,
+`vendor`, `active_vendors`, `all_vendors`, `is_active_vendor`, `coi_status`, `coi_not_applicable`,
 `project`, `entity`, `department`, `project_system_conflict`, `category_for_status`,
 `allowed_cost_types`, `is_cost_type_allowed`, `cogs_account`, `gl_account` (includes ranges
 such as `25000-25120`), `is_gl_known`, `is_gl_forbidden`, `is_gl_valid`,
@@ -199,6 +204,7 @@ Examples:
 | Allocation rounding to a different entity | `rounding.allocation_difference_to_entity` |
 | A workbook column was renamed | `inputs.master_data.columns.<sheet>.<field>` in `settings.yaml` |
 | Round half-even instead of half-up | `rounding.mode: ROUND_HALF_EVEN` |
+| Post Future-dated bills to the open period instead of holding them | `periods.future_dated_action: post_to_open` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

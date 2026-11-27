@@ -172,7 +172,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     `VENDOR_ID`, `PROJECT_ID`, `TASK_ID` or `COST_TYPE_ID` that came in as a number and does
     not match the master data stops the load (leading zeros lost). The same ID typed as text
     and not matching is only a warning, because old bills may use a retired code. A numeric
-    bank last 4 without a zero-padded format (`918`) fails the 4-digit check on `Vendor`.
+    bank last 4 without a zero-padded format (`918`) fails the 4-digit check on `Vendor`. It
+    is then left unknown (`None`) with a warning, never padded to `0918` (see #38).
 
 32. **Rounding mode is configured.** The policy says "rounded to the cent" without a method.
     `rules.yaml rounding.mode: ROUND_HALF_UP` was added (usual accounting rounding). Money
@@ -211,9 +212,23 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     an Entrata account and is not checked. Footnotes such as "LL-2026-1059 was allocated
     across HCM, HPC and HPM" are logged as skipped notes. They are not turned into data.
 
-38. **Not-applicable markers only in the vendor COI column.** `N/A` in the COI column means
-    not applicable. Anywhere else (e.g. a history date) it stops the load. A COI cell with
-    other text that is not a date (e.g. "pending") stops the load rather than being guessed.
+38. **A problem in one vendor's data does not stop the load.** If an optional Vendors cell
+    cannot be read, the field is left unknown (`None`) and a `vendor_data_unreadable` warning
+    names the vendor, field and row. Examples are "pending" in COI Expiration, "maybe" in Lien
+    Waiver Required, or `918` in Bank Acct Last 4. Later rules then hold only that vendor's
+    documents. Nothing is guessed. The COI has four states, given by `coi_status(vendor, fmt)`:
+    - `date`: a valid date, compared with the bill date (Policy ยง5).
+    - `not_applicable`: the cell holds a `workbook_format.not_applicable_values` marker
+      (`N/A`, e.g. LedgerLoop). The marker is kept in `coi_note`.
+    - `unreadable`: other text, kept in `coi_note`. The rules task (Task 7) holds that
+      vendor's documents with COI, reason "COI date unreadable".
+    - `missing`: the cell is blank. Task 7 also holds these and must not treat them as not
+      applicable.
+    The load still stops for structural or whole-table problems: a missing sheet or column,
+    allocation shares not summing to 1, duplicate IDs, a vendor row without its required ID,
+    name or status, and every other check listed in #40. Outside the Vendors tab a bad cell
+    still stops the load (for example `N/A` or "soon" in a history date), because a history
+    bill with an unreadable date or amount cannot be checked safely for duplicates.
 
 39. **Lookups are functions, not model methods.** The Task 2 models are unchanged: lookup
     helpers are pure functions in `core/reference.py` that take a `ReferenceData`, and load
@@ -234,7 +249,18 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
 42. **Allocation % may be text.** "40%" is read as 0.40. A number is read as the fraction
     Excel stores (0.4).
 
-43. **Posting dates are not computed here.** The loader gives `period_status(date)` and
-    `first_day_of_open_period()` (09/30/2026 is Closed; the open period starts 10/01/2026).
-    Choosing GL_POSTING_DATE is coding (Task 9). Note for Task 9: read literally, Policy ยง7
-    also moves a date in a *Future* period (November 2026) to 10/01/2026.
+43. **Bills dated in a Future period are held by default (decided in Task 3, built in Task 9).**
+    The loader itself only gives `period_status(date)` and `first_day_of_open_period()`
+    (09/30/2026 is Closed; the open period starts 10/01/2026). Choosing GL_POSTING_DATE is
+    coding (Task 9). It follows `rules.yaml periods.future_dated_action`:
+    - `hold` (default): a bill dated in a period whose status is `periods.future_status`
+      ("Future", e.g. November 2026) is held with OTHER, routed to the AP Manager, with
+      confidence medium. Policy ยง7 says "the bill date if it falls in an open period.
+      Otherwise, the first day of the current open period". That "otherwise" was written for
+      closed periods ("September 2026 is closed"). Policy ยง1 says to hold a document that does
+      not fit the rules rather than guess. Posting a November bill into October would date it
+      before the vendor issued it.
+    - `post_to_open`: follows ยง7 literally and posts it on the first day of the open period.
+    A bill dated in a period that is not on the Periods tab at all is always held (OTHER),
+    whichever value is set. The decision uses only the period's status on the Periods tab,
+    never today's date, so rerunning the same documents gives the same result.

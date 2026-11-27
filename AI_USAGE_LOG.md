@@ -149,3 +149,24 @@ and on synthetic workbooks."
   "AP Posting Entity" as literals in code. It now takes them from the column mapping.
 - Posting-date selection was left to Task 9. Policy §7 read literally would also move a
   Future-period date to the open period, and that is flagged for Task 9 (ASSUMPTIONS #43).
+
+**Follow-up (reviewer feedback, before merge).**
+- *Rehearsing a live rule change.* New tests edit copies of the real workbooks in
+  `tmp_path`: add an active vendor, change a COI date (text and date cell), set the
+  allocation to 50/30/20, and put "pending" in a COI cell. A final test checks that the
+  originals still load with their original values.
+- *"pending" COI.* The first version stopped the whole load for one vendor's bad COI cell.
+  The reviewer asked that a vendor-level data problem be a warning instead. Now any
+  unreadable optional Vendors cell is left unknown with a `vendor_data_unreadable` warning
+  naming the vendor and field. `coi_status()` tells `unreadable` apart from `not_applicable`
+  and `missing`, so Task 7 can hold only that vendor's documents ("COI date unreadable").
+  Structural problems still stop the load: missing sheet or column, allocation not summing
+  to 1, duplicate IDs (ASSUMPTIONS #38). The AI applied the same rule to all optional
+  vendor fields, not only COI. A 3-digit bank last 4 is now unknown plus a warning rather
+  than a stopped load.
+- *Future-dated bills.* The reviewer decided the policy question raised in #43:
+  `rules.yaml periods.future_dated_action: hold` (or `post_to_open`), validated in
+  `config.py`. The AI also added `periods.future_status: Future`, so Task 9 can recognise
+  a Future period by its status without a literal in code. The logic is built in Task 9.
+- Bug found while writing the rehearsal tests: a test helper indexed openpyxl's
+  `iter_cols` generator. It was fixed in the test. The loader was not affected.
