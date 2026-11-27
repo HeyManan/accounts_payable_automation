@@ -1020,6 +1020,51 @@ def test_entered_decision_rules() -> None:
         Decision.model_validate({**data, "supdoc_id": "APINBOX_0001"})
 
 
+def test_entered_decision_may_carry_info_checks() -> None:
+    """APINBOX_0014: Copperline 55388 is addressed to Hillpointe, LLC, but PO241088-031
+    identifies the project, so it is entered to HPC with an INFO note (Policy §2)."""
+    bill_to = CheckResult(
+        check="bill_to",
+        passed=False,
+        severity="INFO",
+        reason="Addressed to Hillpointe, LLC (HLLC); posted to HPC because PO241088-031 "
+        "identifies project 241088 (Active Construction).",
+        details={"addressed_to": "HLLC", "posted_to": "HPC"},
+    )
+    decision = Decision(
+        supdoc_id="APINBOX_0014", source_file="APINBOX_0014.pdf", vendor_id="V1007",
+        vendor_name="Copperline Plumbing Supply Inc", invoice_no="55388", amount="8081.71",
+        category="construction", system="Sage Intacct", status="ENTERED",
+        checks=[passed("duplicate", "55388 not entered before for V1007"), bill_to],
+        confidence="high", confidence_reason="Bill-to entity is wrong but the PO is explicit.",
+        approvers=["Project Manager, Pointe Grand Kingsland East"],
+        bill_lines=[
+            BillLine(
+                bill_no="55388", doc_type="Bill", vendor_id="V1007",
+                bill_date=date(2026, 10, 7), gl_posting_date=date(2026, 10, 7),
+                due_date=date(2026, 11, 6), term_name="Net 30", reference_no="PO241088-031",
+                description="Copperline plumbing rough materials PO241088-031", line_no=1,
+                acct_no="50000", location_id="HPC", department_id="OPS", project_id="241088",
+                task_id="22000", cost_type_id="M",
+                line_memo="PEX, valves, supports, manifolds incl. GA sales tax", amount="8081.71",
+                supdoc_id="APINBOX_0014",
+            )
+        ],
+        info_notes=["Bill-to corrected from Hillpointe, LLC to HPC"],
+        match=MatchResult(
+            vendor_id="V1007", vendor_match_method="exact_name",
+            purchase_doc_no="PO241088-031", purchase_doc_type="purchase_order",
+            project_id="241088", category="construction", system="Sage Intacct",
+            posting_entity="HPC", department="OPS", bill_to_entity_id="HLLC",
+            bill_to_valid=True, bill_to_corrected_from="HLLC",
+        ),
+    )
+    assert decision.status == "ENTERED"
+    assert decision.exception_keys == []
+    assert [c.severity for c in decision.checks if not c.passed] == ["INFO"]
+    assert Decision.model_validate_json(decision.model_dump_json()) == decision
+
+
 def test_ledger_record_consistency() -> None:
     held = ledger_dup_record().model_dump()
     with pytest.raises(ValidationError, match="needs its exception keys"):
