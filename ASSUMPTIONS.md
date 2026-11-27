@@ -328,14 +328,27 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
 
 51. **Unchanged files are validated again on every sync.** They are not parsed again (same
     SHA-256), but vendor, project and cost-code checks run against the master data loaded
-    for this run. The index then depends only on the current folder and master data, not on
-    when a file was first seen. Example: if a vendor is made Inactive in the workbook, its
-    POs drop out on the next run, with a warning.
+    for this run. Whether an entry is *active* then depends only on the current folder and
+    master data, not on when a file was first seen. If an unchanged document now fails
+    (e.g. its vendor is made Inactive in the workbook), its entry is **kept** and marked
+    inactive with the failure as `inactive_reason` ("vendor V1002 is Inactive in the vendor
+    master"), and a `made inactive` warning is logged. It is not dropped.
+    `get_purchase_doc` returns inactive entries flagged (`active: false`, with the reason), so
+    matching (Task 6) can hold the invoice with the real reason rather than "PO not found".
+    While the failure lasts the entry stays as it is. If the reason changes (vendor removed
+    from the master instead of inactive), `inactive_reason` is updated and `deactivated_at`
+    is kept. Once it passes again (vendor reactivated), the saved entry is reused without
+    parsing and is active again (counted as `added`).
+    Asymmetry: a file seen for the first time that fails validation has no entry to keep,
+    so it is not indexed at all and `get_purchase_doc` returns None. Rebuilding the index
+    from scratch therefore turns such inactive entries into "not indexed". Only the
+    incremental history keeps them.
 
 52. **Sync bookkeeping.**
-    - A changed file that now fails is counted as `failed`. Its earlier active entry is marked
-      inactive with the failure as `inactive_reason`, so stale data is never matched. Only
-      removed files are counted as `deactivated`.
+    - A changed or unchanged file that now fails is counted as `failed`. Its earlier active
+      entry is kept and marked inactive with the failure as `inactive_reason` (no "not
+      indexed" prefix: the reason itself), so stale data is never matched but stays
+      explainable. Only removed files are counted as `deactivated`.
     - A file whose inactive entry comes back with the same SHA-256 (restored) is reused
       without parsing and counted as `added`.
     - Two files with the same document number (case and spaces ignored): neither is

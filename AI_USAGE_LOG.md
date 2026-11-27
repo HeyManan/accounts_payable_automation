@@ -224,3 +224,29 @@ copies in tmp_path.
 - `.gitignore` lacked `reference/` although the README said it was ignored. Added.
 - Not done: the CLI does not call `sync_po_index` yet. It is a library step like the
   reference loader, to be wired into the pipeline in Task 11.
+
+**Follow-up (reviewer feedback, before merge).**
+- *Unchanged documents that fail the re-check.* The reviewer asked that such an entry be
+  kept and flagged instead of dropped, so matching can hold an invoice with the real reason
+  rather than "PO not found". The sync already marked a failing active entry inactive, but
+  `inactive_reason` read "not indexed: vendor V1002 has status 'Inactive', not active", and
+  `get_purchase_doc` hid inactive entries unless the caller passed `include_inactive=True`.
+  Changes:
+  - `inactive_reason` is now the failure itself ("vendor V1002 is Inactive in the vendor
+    master"). The warning says `made inactive:` for an entry that was active and
+    `not indexed:` for a file that never was.
+  - An entry that stays inactive gets its reason updated when the cause changes, and keeps
+    its `deactivated_at`.
+  - `get_purchase_doc` now returns the `PurchaseDocIndexEntry` rather than the
+    `PurchaseDoc`, active or not (an active entry wins), so `entry.active` and
+    `entry.inactive_reason` travel with the document. `include_inactive` was removed. This
+    is an interface change; nothing outside the tests called it yet.
+  - New test: PO2410315-014 with V1002 made Inactive. It stays inactive across runs, the
+    reason changes when the vendor is removed from the master, and it becomes active again
+    without parsing once the vendor is reactivated. Disabling the reason update failed it.
+  ASSUMPTIONS #51 and #52 were updated.
+- *Asymmetry flagged, not changed.* A *new* file that fails validation still has no entry,
+  so `get_purchase_doc` returns None for it. A rebuild from scratch would lose the inactive
+  entries described above. Recorded in ASSUMPTIONS #51 for a decision.
+- *Lint tool.* pyflakes had been installed into `.venv` ad hoc. It is now an optional `dev`
+  extra in `pyproject.toml` (`pip install -e ".[dev]"`), and the README setup shows it.

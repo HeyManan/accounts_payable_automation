@@ -21,7 +21,7 @@ Requires Python 3.11+ (developed on 3.12; on macOS: `brew install python@3.12`).
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"     # or `pip install -e .` without the dev tools (pyflakes)
 cp .env.example .env        # then set ANTHROPIC_API_KEY=... (only needed for invoice extraction)
 ```
 
@@ -30,6 +30,7 @@ Check it:
 ```bash
 ap-run          # -> config OK
 pytest          # run the tests (they never call the LLM)
+python -m pyflakes src tests   # lint: unused imports and names (dev extra)
 ```
 
 ## Commands
@@ -193,9 +194,9 @@ file's SHA-256 with the saved entry:
 |---|---|
 | new | parsed, validated, added |
 | changed (SHA-256 differs) | parsed again, validated, replaces the entry |
-| unchanged | saved entry reused, **not** parsed again, but validated again against the current master data |
+| unchanged | saved entry reused, **not** parsed again, but validated again against the current master data. If it now fails (e.g. its vendor became Inactive), the entry is kept and marked inactive with the reason, and it becomes active again once it passes |
 | removed | entry kept, marked `active: false` with `deactivated_at` and `inactive_reason`, so past decisions stay explainable |
-| fails to parse or validate | not indexed, warning naming the file and the problem. An earlier active entry for that file is marked inactive |
+| fails to parse or validate | warning naming the file and the problem. A file with no active entry is not indexed. An earlier active entry for that file is kept and marked inactive, with the failure as `inactive_reason` |
 | lock file (`~$`), hidden file, non-PDF | skipped (`inputs.ignore_file_prefixes`, `inputs.contract_glob`), listed as `skipped` in the log |
 
 If the parser (`PARSER_VERSION`) or `inputs.contract_layout` changes, every file is parsed
@@ -229,8 +230,12 @@ name differs from the Projects tab, or a subcontract's retainage or lien waiver 
 not found.
 
 **Lookups.** `get_purchase_doc(index, doc_no)` is an exact match ignoring case and
-surrounding spaces, active entries only (`include_inactive=True` also finds removed ones).
-`active_purchase_docs(index)` lists every matchable document. Pulling `SC2410315-03` out of
+surrounding spaces. It returns the index **entry**, active or not, so the caller can see
+whether the document may be used: `entry.active` is False for a removed or no longer valid
+document, and `entry.inactive_reason` says why (e.g. "vendor V1002 is Inactive in the
+vendor master"). Matching then holds the invoice with that reason instead of "PO not
+found". An active entry wins over inactive ones. `None` means the number was never
+indexed. `active_purchase_docs(index)` lists every matchable document. Pulling `SC2410315-03` out of
 "Subcontract SC2410315-03" belongs to matching (Task 6).
 
 **Template layout is config.** Titles, field labels, table headers, end-of-table labels,
