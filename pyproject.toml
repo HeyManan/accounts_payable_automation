@@ -17,6 +17,11 @@ dependencies = [
     "pytest>=8.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pyflakes>=3.2",
+]
+
 [project.scripts]
 ap-run = "ap_automation.cli:main"
 
