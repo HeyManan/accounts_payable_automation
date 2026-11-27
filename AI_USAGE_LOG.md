@@ -170,3 +170,122 @@ and on synthetic workbooks."
   a Future period by its status without a literal in code. The logic is built in Task 9.
 - Bug found while writing the rehearsal tests: a test helper indexed openpyxl's
   `iter_cols` generator. It was fixed in the test. The loader was not affected.
+
+## Task 4: PO and contract index
+
+**Task.** Parse every purchase order, subcontract excerpt and service agreement PDF into
+`PurchaseDoc` with pdfplumber (no LLM). Assign table columns by header x position, join
+wrapped text, parse unit rates, validate against the Task 3 reference data, and keep one
+atomically written JSON index synced by SHA-256 (new / changed / unchanged / removed /
+failed). Add a lookup helper, one log event per sync, and tests on the real files and on
+copies in tmp_path.
+
+**What the AI did.**
+- Dumped the text and the word positions, fonts and sizes of all 12 PDFs before writing
+  code. Findings: labels are Helvetica-Bold at x=40 with values at x=150 (x=135 on service
+  agreements). Table amounts are right-aligned and can start left of their header.
+  Change-order notes ("Submitted 09/28/2026 ...", "No cost change") are in
+  **Helvetica-Oblique**, while wrapped cell text is regular. That gave a layout rule for
+  note vs. wrap instead of a text heuristic.
+- Put the template layout in `settings.yaml inputs.contract_layout`, validated in
+  `config.py`. Also added `ignore_file_prefixes`, `name_equivalents` and
+  `outputs.po_index_file`.
+- Built `core/po_index.py`: positioned word lines, label-font field reading, header-based
+  column assignment by word centre, a row reader that joins continuation lines and refuses
+  ambiguous ones, the three template parsers, validation, index I/O (atomic, fingerprinted),
+  `sync_po_index`, `get_purchase_doc`.
+- Added optional model fields (`unit_rate`, `unit`, `lien_waiver_required`,
+  `lien_waiver_clause`) and the index models.
+- Wrote `tests/pdf_render.py`, which re-renders a real PDF's words at their original
+  positions and fonts with one edit. It was checked first: all 12 re-rendered copies parse
+  identically to the originals. Tests for invalid totals, vendors, projects, cost codes,
+  change orders and fee components then go through the real parser. 77 new tests.
+- Checked the tests can fail: disabling note detection failed 3 tests, disabling reuse of
+  unchanged entries failed 4.
+
+**What was corrected or decided differently from the prompt.**
+- The Task 1 literal scanner flagged three things. A `","` separator in config collided with
+  the thousands separator in money parsing, so punctuation is now always stripped and
+  only joining words are configured. A message named the `Cost_Codes` sheet as a literal;
+  sheet names now come from config. `retainage_keyword: retainage` collided with the existing
+  `HistoryBill.retainage` field name in `reference.py`; the keyword is now "withhold
+  retainage" and `reference.py` was not touched (ASSUMPTIONS #50, #57).
+- "Unchanged → reuse the saved entry": the entry is not parsed again but *is* validated
+  again against the current master data, so the index does not depend on when a file was
+  first seen (ASSUMPTIONS #51).
+- Added a parser fingerprint so a parser or layout change re-parses saved entries. The
+  prompt's SHA-256 check alone would keep stale parse results after a parser fix.
+- A changed file that now fails deactivates its old entry rather than leaving stale data
+  active. Duplicate document numbers index neither file (ASSUMPTIONS #52).
+- The first rehearsal test for a renamed label ("PO No.") edited only one PO and expected
+  no failures. The other six POs correctly failed under the new label. The test now
+  re-renders all seven POs, as a real template change would.
+- `mkstemp` created the index as 0600; the file now gets the normal umask mode.
+- `.gitignore` lacked `reference/` although the README said it was ignored. Added.
+- Not done: the CLI does not call `sync_po_index` yet. It is a library step like the
+  reference loader, to be wired into the pipeline in Task 11.
+
+**Follow-up (reviewer feedback, before merge).**
+- *Unchanged documents that fail the re-check.* The reviewer asked that such an entry be
+  kept and flagged instead of dropped, so matching can hold an invoice with the real reason
+  rather than "PO not found". The sync already marked a failing active entry inactive, but
+  `inactive_reason` read "not indexed: vendor V1002 has status 'Inactive', not active", and
+  `get_purchase_doc` hid inactive entries unless the caller passed `include_inactive=True`.
+  Changes:
+  - `inactive_reason` is now the failure itself ("vendor V1002 is Inactive in the vendor
+    master"). The warning says `made inactive:` for an entry that was active and
+    `not indexed:` for a file that never was.
+  - An entry that stays inactive gets its reason updated when the cause changes, and keeps
+    its `deactivated_at`.
+  - `get_purchase_doc` now returns the `PurchaseDocIndexEntry` rather than the
+    `PurchaseDoc`, active or not (an active entry wins), so `entry.active` and
+    `entry.inactive_reason` travel with the document. `include_inactive` was removed. This
+    is an interface change; nothing outside the tests called it yet.
+  - New test: PO2410315-014 with V1002 made Inactive. It stays inactive across runs, the
+    reason changes when the vendor is removed from the master, and it becomes active again
+    without parsing once the vendor is reactivated. Disabling the reason update failed it.
+  ASSUMPTIONS #51 and #52 were updated.
+- *Asymmetry flagged, not changed.* A *new* file that fails validation still has no entry,
+  so `get_purchase_doc` returns None for it. A rebuild from scratch would lose the inactive
+  entries described above. Recorded in ASSUMPTIONS #51 for a decision.
+- *Lint tool.* pyflakes had been installed into `.venv` ad hoc. It is now an optional `dev`
+  extra in `pyproject.toml` (`pip install -e ".[dev]"`), and the README setup shows it.
+
+**Follow-up 2 (reviewer decision on ASSUMPTIONS #51).**
+- *Decision:* index first-time validation failures as inactive, so a rebuild gives the
+  same entries as an incremental sync.
+- *What changed:*
+  - The sync now records an outcome per file (active / inactive with a document /
+    nothing to store). A parsed document that fails validation (new, changed, unchanged or
+    rebuilt) is stored as an inactive entry with the failure as `inactive_reason`. A
+    changed file's inactive entry now holds the current file's document, not the previous
+    version, because a rebuild would read the current file.
+  - `PurchaseDocParseError` carries `doc_no` and `doc_type` when they were read before the
+    failure. Such a file gets an inactive entry holding only those, with the new
+    `PurchaseDocIndexEntry.parse_error`. A failure before the number is known still
+    creates no entry.
+  - Duplicate numbers: still neither indexed, now one warning naming both files
+    (`POIndexWarning.files`, which every warning now has).
+  - New `usable_purchase_doc(entry)` raises `InactivePurchaseDocError` for inactive
+    entries. It is the only accessor to an entry's document.
+- *Interpretation flagged:* the decision covered "number known, validation fails" and
+  "parse fails before the number is known". The AI treated "parse fails *after* the number
+  is read" as number-known (inactive skeleton entry) and recorded that in #51.
+- *Proving inactive entries are unusable:* a test checks that `usable_purchase_doc` refuses
+  an inactive entry that still holds real lines and amounts, and that
+  `active_purchase_docs` leaves it out. A static AST test fails if any module outside
+  `core/po_index.py` and `models/purchase.py` reads `entry.doc`, and a planted-access test
+  shows the scanner works. Later tasks (matching, rules, coding) must go through the
+  accessor.
+- *New tests:* first-time validation failure (inactive vendor on an empty index, then
+  reactivated without parsing), parse failure with a known number, duplicate of an active
+  entry, and rebuild from scratch equal to an incremental sync. The rebuild scenario
+  covers: changed valid, changed invalid, unparseable with number, new invalid, new valid,
+  garbage file, removed file, unchanged file invalid by master data. The only difference
+  is the removed file's history entry, as documented.
+- *Corrected while testing:* the "parse fails after the number" test expected an
+  "end of table" error. The parser actually rejects the relabelled total row earlier, as
+  an ambiguous continuation line, which is the stricter and correct behaviour. The
+  assertion was fixed, not the parser.
+- *Checked the tests can fail:* not storing invalid documents failed 16 tests. Letting
+  `usable_purchase_doc` return inactive documents failed 1.

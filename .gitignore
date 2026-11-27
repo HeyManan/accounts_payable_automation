@@ -11,6 +11,7 @@ dist/
 .pytest_cache/
 
 # Generated at runtime (committed deliberately only in Task 12)
+reference/
 state/
 runs/
 cache/

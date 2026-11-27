@@ -11,6 +11,7 @@ There are no silent defaults.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -288,6 +289,139 @@ class ImportTemplateWorkbook(_StrictModel):
     sheets: ImportTemplateSheets
 
 
+def _project_pattern(value: str | None) -> str | None:
+    """A regex with a named group `project` (the project number inside a document number)."""
+    if value is None:
+        return None
+    try:
+        pattern = re.compile(value)
+    except re.error as exc:
+        raise ValueError(f"invalid regular expression: {exc}") from exc
+    if "project" not in pattern.groupindex:
+        raise ValueError("pattern must have a named group (?P<project>...)")
+    return value
+
+
+ProjectPattern = Annotated[str | None, AfterValidator(_project_pattern)]
+
+
+class POFields(_StrictModel):
+    doc_no: str
+    doc_date: str
+    vendor: str
+    project: str
+    description: str
+    status: str
+
+
+class POLineColumns(_StrictModel):
+    """PurchaseDocLine field -> column header text in the PO line table."""
+
+    line_no: str
+    description: str
+    cost_code: str
+    cost_type: str
+    pricing: str
+    amount: str
+
+
+class POLinesLayout(_StrictModel):
+    columns: POLineColumns
+    total_label: str
+
+
+class PurchaseOrderLayout(_StrictModel):
+    title: str
+    fields: POFields
+    lines: POLinesLayout
+    project_in_doc_no: ProjectPattern
+
+
+class SubcontractFields(_StrictModel):
+    doc_no: str
+    doc_date: str
+    vendor: str
+    project: str
+    description: str
+    cost_code_type: str
+    original_contract: str
+
+
+class ChangeOrderColumns(_StrictModel):
+    """ChangeOrder field -> column header text in the change order log."""
+
+    co_id: str
+    description: str
+    status: str
+    co_date: str
+    amount: str
+
+
+class ChangeOrderLogLayout(_StrictModel):
+    columns: ChangeOrderColumns
+    empty_text: str
+    revised_label: str
+    executed_statuses: list[str] = Field(min_length=1)
+    not_executed_markers: list[str] = Field(min_length=1)
+
+
+class SubcontractLayout(_StrictModel):
+    title: str
+    fields: SubcontractFields
+    cost_code_type_separator: str
+    retainage_clause: str
+    retainage_keyword: str
+    lien_waiver_clause: str
+    lien_waiver_keyword: str
+    change_orders: ChangeOrderLogLayout
+    project_in_doc_no: ProjectPattern
+
+
+class ServiceAgreementFields(_StrictModel):
+    doc_no: str
+    owner: str
+    project: str
+    vendor: str
+    term: str
+    description: str
+    monthly_fee: str
+
+
+class ServiceAgreementLayout(_StrictModel):
+    title: str
+    fields: ServiceAgreementFields
+    term_separator: str
+    component_joiners: list[str]
+    project_in_doc_no: ProjectPattern
+
+
+class ContractLayout(_StrictModel):
+    """How the purchase order, subcontract and service agreement templates are printed.
+
+    The three template keys are the PurchaseDocType values.
+    """
+
+    date_formats: list[str] = Field(min_length=1)
+    line_tolerance: float = Field(gt=0)
+    label_font_marker: str
+    note_font_marker: str
+    unit_rate_separators: list[str] = Field(min_length=1)
+    purchase_order: PurchaseOrderLayout
+    subcontract: SubcontractLayout
+    service_agreement: ServiceAgreementLayout
+
+    @model_validator(mode="after")
+    def _distinct_titles(self) -> ContractLayout:
+        titles = [
+            " ".join(t.split()).casefold()
+            for t in (self.purchase_order.title, self.subcontract.title,
+                      self.service_agreement.title)
+        ]
+        if len(set(titles)) != len(titles):
+            raise ValueError("the three template titles must differ")
+        return self
+
+
 class Inputs(_StrictModel):
     brief: ProjectPath
     policy: ProjectPath
@@ -297,6 +431,9 @@ class Inputs(_StrictModel):
     workbook_format: WorkbookFormat
     contracts_dir: ProjectPath
     contract_glob: str
+    ignore_file_prefixes: list[str]
+    name_equivalents: dict[str, str]
+    contract_layout: ContractLayout
     invoice_batches: dict[str, ProjectPath] = Field(min_length=1)
     invoice_glob: str
 
@@ -306,6 +443,7 @@ class Outputs(_StrictModel):
     state_dir: ProjectPath
     ledger_file: str
     reference_dir: ProjectPath
+    po_index_file: str
     cache_dir: ProjectPath
 
 
@@ -334,6 +472,10 @@ class Settings(_StrictModel):
     @property
     def ledger_path(self) -> Path:
         return self.outputs.state_dir / self.outputs.ledger_file
+
+    @property
+    def po_index_path(self) -> Path:
+        return self.outputs.reference_dir / self.outputs.po_index_file
 
 
 # ---------------------------------------------------------------------------
