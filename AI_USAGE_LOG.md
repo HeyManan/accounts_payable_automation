@@ -101,3 +101,72 @@ on real examples, float rejection, JSON round trip, a clean JSON Schema, None de
 - Confirmed that an ENTERED `Decision` may carry INFO checks (the validator rejects only failed
   HOLD checks) and added a test for it: Copperline 0014, entered to HPC with a bill-to INFO
   note (ASSUMPTIONS #28).
+
+---
+
+## Task 3: Reference data loader (2026-11-27)
+
+**Prompt (summary).** "Task 3: reference data loader, on branch `task-03-reference`. Load the
+master data and history workbooks into the Task 2 models unchanged. Read paths, sheet names
+and a field → header column mapping from settings.yaml; find columns by header; openpyxl
+read-only. Handle the Excel traps (leading zeros, float money, text dates and N/A, footnote
+and Total rows, the GL range, 'Multiple' entity). Validate at load time (allocation sum,
+forbidden GLs vs usage notes, project entities, COGS accounts; warn on AP System disagreement
+and inactive vendors). Pure lookup helpers. One log event per workbook. Tests on the real
+and on synthetic workbooks."
+
+**What the AI did.**
+- Dumped every sheet of both workbooks with cell types before writing code. Findings: IDs and
+  dates are already text in these files, money is int/float (`9697.59`, `12326.4`), the
+  history has a blank row and three footnotes, Allocation_Table has Total, blank and note
+  rows, and Periods has labels only (no dates).
+- Added `columns:` (field → header) beside the existing `sheets:` keys, and a
+  `workbook_format:` block, so existing keys did not change. Added `vendors.active_status`,
+  `periods.open_status`, `gl.forbidden_note_marker` and `rounding.mode` to `rules.yaml`
+  instead of writing those values in code. `config.py` validates all of them.
+- Built `core/reference.py`. A generic table reader finds columns by header and stops
+  at the end of the table, allowing only single-cell notes below it. Typed cell converters
+  handle text IDs, money, fractions, dates, Y/N and lists. Master-data and history
+  validation, a `ReferenceLoad` result carrying warnings, one log event per workbook, and
+  pure lookup functions.
+- 45 tests: real-workbook facts from the task, plus synthetic workbooks built from the
+  configured headers (so they follow config edits). Checked that the tests can fail by
+  temporarily breaking zero-padding and the allocation-sum check: 3 tests failed as expected.
+
+**What was corrected or decided differently from the prompt.**
+- "Lookup helpers on ReferenceData" are module functions taking `ReferenceData`, not
+  methods, so the Task 2 model stays unchanged and `models/` stays data only (ASSUMPTIONS #39).
+- The AP-System warning has to be "recorded so matching can hold", but `ReferenceData` has
+  no place for warnings. The loader returns a `ReferenceLoad` (data + warnings), and
+  `project_system_conflict()` gives matching the same answer directly (ASSUMPTIONS #36).
+- A numeric cost code cannot be zero-padded safely from its value alone. The loader uses the
+  cell's zero-padded number format if there is one, and otherwise relies on the history
+  cross-check to fail loudly (ASSUMPTIONS #31).
+- The Task 1 literal scanner now also covers column headers. It flagged `"Entity"`,
+  `"Period"` and `"Department"` in `models/__init__.py`'s `__all__`, which are class names. The
+  scanner now skips `__all__` lists, and a new test checks that it still catches a planted header.
+- The first version of the project-entity check wrote the headers "Owner Entity" and
+  "AP Posting Entity" as literals in code. It now takes them from the column mapping.
+- Posting-date selection was left to Task 9. Policy §7 read literally would also move a
+  Future-period date to the open period, and that is flagged for Task 9 (ASSUMPTIONS #43).
+
+**Follow-up (reviewer feedback, before merge).**
+- *Rehearsing a live rule change.* New tests edit copies of the real workbooks in
+  `tmp_path`: add an active vendor, change a COI date (text and date cell), set the
+  allocation to 50/30/20, and put "pending" in a COI cell. A final test checks that the
+  originals still load with their original values.
+- *"pending" COI.* The first version stopped the whole load for one vendor's bad COI cell.
+  The reviewer asked that a vendor-level data problem be a warning instead. Now any
+  unreadable optional Vendors cell is left unknown with a `vendor_data_unreadable` warning
+  naming the vendor and field. `coi_status()` tells `unreadable` apart from `not_applicable`
+  and `missing`, so Task 7 can hold only that vendor's documents ("COI date unreadable").
+  Structural problems still stop the load: missing sheet or column, allocation not summing
+  to 1, duplicate IDs (ASSUMPTIONS #38). The AI applied the same rule to all optional
+  vendor fields, not only COI. A 3-digit bank last 4 is now unknown plus a warning rather
+  than a stopped load.
+- *Future-dated bills.* The reviewer decided the policy question raised in #43:
+  `rules.yaml periods.future_dated_action: hold` (or `post_to_open`), validated in
+  `config.py`. The AI also added `periods.future_status: Future`, so Task 9 can recognise
+  a Future period by its status without a literal in code. The logic is built in Task 9.
+- Bug found while writing the rehearsal tests: a test helper indexed openpyxl's
+  `iter_cols` generator. It was fixed in the test. The loader was not affected.

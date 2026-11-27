@@ -152,3 +152,115 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     without stopping entry (e.g. a bill-to correction, #8). `Decision` rejects only failed
     HOLD checks on an ENTERED document. A test covers Copperline APINBOX_0014, addressed to
     Hillpointe, LLC and entered to HPC per PO241088-031.
+
+## Reference data (Task 3)
+
+29. **Header row and column matching.** The header row is the first non-blank row of a sheet.
+    Headers match the configured text ignoring case and extra spaces. Column position never
+    matters. A header that appears twice in a sheet stops the load.
+
+30. **Where a table ends.** A table ends at its first blank row, or at the Allocation_Table
+    `Total` row (`workbook_format.allocation_total_label`). Rows below it must be notes with
+    a single filled cell (the three history footnotes, the allocation note). They are skipped
+    and logged with their text. A row below the table with more than one value stops the load,
+    because it may be real data that would otherwise be lost. A blank row inside a table
+    therefore fails loudly instead of cutting the table short without notice.
+
+31. **Numbers in ID cells.** A whole number becomes text without `.0`. If the cell's number
+    format is zero-padded (`00000`, `0000`), the leading zeros are restored from it. That is
+    the only way the loader adds zeros, and it never pads to a guessed width. A history
+    `VENDOR_ID`, `PROJECT_ID`, `TASK_ID` or `COST_TYPE_ID` that came in as a number and does
+    not match the master data stops the load (leading zeros lost). The same ID typed as text
+    and not matching is only a warning, because old bills may use a retired code. A numeric
+    bank last 4 without a zero-padded format (`918`) fails the 4-digit check on `Vendor`. It
+    is then left unknown (`None`) with a warning, never padded to `0918` (see #38).
+
+32. **Rounding mode is configured.** The policy says "rounded to the cent" without a method.
+    `rules.yaml rounding.mode: ROUND_HALF_UP` was added (usual accounting rounding). Money
+    cells are converted cell value → `Decimal` (shortest float text, so `9697.59` stays exact)
+    and quantized with `rounding.quantum` and `rounding.mode`. A cell with fractions of a cent
+    is rounded and reported as an `amount_rounded` warning.
+
+33. **How forbidden GLs are checked against the workbook (ASSUMPTIONS #4).** An account is
+    "system controlled" when its GL_Intacct usage note contains
+    `rules.yaml gl.forbidden_note_marker` ("System controlled"). Today that is 20000 and
+    25000-25120. Those accounts must equal `gl.forbidden_accounts` exactly, or the load stops.
+    GL ranges are written "low-high" with the same number of digits. An account is inside a
+    range only if it has that many digits.
+
+34. **Vendor and period status values are in `rules.yaml`.** `vendors.active_status: Active`
+    (Policy §8) and `periods.open_status: Open` (Policy §7) are compared ignoring case.
+    Inactive vendors stay loaded (so a merged vendor such as V1092 can be explained) but are
+    excluded from `active_vendors` and reported as `inactive_vendor` warnings.
+
+35. **Periods are calendar months.** A Periods label ("October 2026") is parsed with
+    `workbook_format.period_label_format` into the first and last day of that month. A label
+    cell that Excel turned into a date is accepted. The policy speaks of *the* current open
+    period. If not exactly one period is open, the load warns, and `current_open_period`
+    raises instead of picking one.
+
+36. **AP System disagreement (ASSUMPTIONS #5) is a warning, and matching must hold.** The
+    category comes from project status. A project whose AP System column differs from the
+    system of that category, is blank, or whose status matches no category, gets a
+    `project_system_conflict` warning. `project_system_conflict(ref, categories, project_id)`
+    returns the same message, so Task 6 can hold the document (OTHER) without
+    re-reading the load warnings.
+
+37. **History columns not validated against master lists.** History `Entity` is stored as
+    written: "Multiple" marks an allocated bill and is not an entity ID. `Doc Type` is stored
+    as written ("Bill" in Intacct, "Invoice" in Entrata). `Primary GL` can be an Intacct or
+    an Entrata account and is not checked. Footnotes such as "LL-2026-1059 was allocated
+    across HCM, HPC and HPM" are logged as skipped notes. They are not turned into data.
+
+38. **A problem in one vendor's data does not stop the load.** If an optional Vendors cell
+    cannot be read, the field is left unknown (`None`) and a `vendor_data_unreadable` warning
+    names the vendor, field and row. Examples are "pending" in COI Expiration, "maybe" in Lien
+    Waiver Required, or `918` in Bank Acct Last 4. Later rules then hold only that vendor's
+    documents. Nothing is guessed. The COI has four states, given by `coi_status(vendor, fmt)`:
+    - `date`: a valid date, compared with the bill date (Policy §5).
+    - `not_applicable`: the cell holds a `workbook_format.not_applicable_values` marker
+      (`N/A`, e.g. LedgerLoop). The marker is kept in `coi_note`.
+    - `unreadable`: other text, kept in `coi_note`. The rules task (Task 7) holds that
+      vendor's documents with COI, reason "COI date unreadable".
+    - `missing`: the cell is blank. Task 7 also holds these and must not treat them as not
+      applicable.
+    The load still stops for structural or whole-table problems: a missing sheet or column,
+    allocation shares not summing to 1, duplicate IDs, a vendor row without its required ID,
+    name or status, and every other check listed in #40. Outside the Vendors tab a bad cell
+    still stops the load (for example `N/A` or "soon" in a history date), because a history
+    bill with an unreadable date or amount cannot be checked safely for duplicates.
+
+39. **Lookups are functions, not model methods.** The Task 2 models are unchanged: lookup
+    helpers are pure functions in `core/reference.py` that take a `ReferenceData`, and load
+    warnings travel in a `ReferenceLoad` wrapper defined in `core/`. `models/` stays data only.
+
+40. **Extra load checks beyond the task list.** These stop the load: duplicate IDs in a
+    sheet (a dict would silently keep only one), allocation entities not on Entities, no
+    allocation share for `rounding.allocation_difference_to_entity`, `rules.yaml` entities,
+    departments and GL accounts that are not in the master data, GL_Intacct accounts that are
+    neither a number nor a range. These are warnings: a cost code allowing an unknown cost
+    type, a vendor default GL or owner dept that is not in the master data, and an Allocation
+    Total row that disagrees with the shares.
+
+41. **History by reference is an exact match.** `history_for_reference` compares PO /
+    subcontract numbers ignoring case and surrounding spaces only. Matching differently
+    formatted numbers ("PO 2410315-008") belongs to matching and dedupe (Tasks 6, 8).
+
+42. **Allocation % may be text.** "40%" is read as 0.40. A number is read as the fraction
+    Excel stores (0.4).
+
+43. **Bills dated in a Future period are held by default (decided in Task 3, built in Task 9).**
+    The loader itself only gives `period_status(date)` and `first_day_of_open_period()`
+    (09/30/2026 is Closed; the open period starts 10/01/2026). Choosing GL_POSTING_DATE is
+    coding (Task 9). It follows `rules.yaml periods.future_dated_action`:
+    - `hold` (default): a bill dated in a period whose status is `periods.future_status`
+      ("Future", e.g. November 2026) is held with OTHER, routed to the AP Manager, with
+      confidence medium. Policy §7 says "the bill date if it falls in an open period.
+      Otherwise, the first day of the current open period". That "otherwise" was written for
+      closed periods ("September 2026 is closed"). Policy §1 says to hold a document that does
+      not fit the rules rather than guess. Posting a November bill into October would date it
+      before the vendor issued it.
+    - `post_to_open`: follows §7 literally and posts it on the first day of the open period.
+    A bill dated in a period that is not on the Periods tab at all is always held (OTHER),
+    whichever value is set. The decision uses only the period's status on the Periods tab,
+    never today's date, so rerunning the same documents gives the same result.
