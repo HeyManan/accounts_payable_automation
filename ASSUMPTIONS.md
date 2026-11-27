@@ -297,6 +297,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
       requires a waiver (Article 5.3), and the clause text names the type ("conditional ...
       for the current payment amount", Policy ยง5). `Vendor.lien_waiver_required` is the
       vendor master's view. Task 7 can use either.
+    - `PurchaseDocIndexEntry.parse_error` (added after review, #51): set when the file could
+      not be fully parsed. `doc` then holds only the number and type.
     - `PurchaseDocIndexEntry` and `PurchaseDocIndex` are new models in `models/purchase.py`.
       They are persistent data, like `Ledger`. Each entry stores `source_file` (file name in
       the contracts folder, also the entry key), `source_sha256`, `indexed_at`, `active`,
@@ -326,33 +328,54 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     word "retainage" is also a `HistoryBill` field name in `reference.py`, which the Task 1
     literal scanner would flag.
 
-51. **Unchanged files are validated again on every sync.** They are not parsed again (same
-    SHA-256), but vendor, project and cost-code checks run against the master data loaded
-    for this run. Whether an entry is *active* then depends only on the current folder and
-    master data, not on when a file was first seen. If an unchanged document now fails
-    (e.g. its vendor is made Inactive in the workbook), its entry is **kept** and marked
-    inactive with the failure as `inactive_reason` ("vendor V1002 is Inactive in the vendor
-    master"), and a `made inactive` warning is logged. It is not dropped.
-    `get_purchase_doc` returns inactive entries flagged (`active: false`, with the reason), so
-    matching (Task 6) can hold the invoice with the real reason rather than "PO not found".
-    While the failure lasts the entry stays as it is. If the reason changes (vendor removed
-    from the master instead of inactive), `inactive_reason` is updated and `deactivated_at`
-    is kept. Once it passes again (vendor reactivated), the saved entry is reused without
-    parsing and is active again (counted as `added`).
-    Asymmetry: a file seen for the first time that fails validation has no entry to keep,
-    so it is not indexed at all and `get_purchase_doc` returns None. Rebuilding the index
-    from scratch therefore turns such inactive entries into "not indexed". Only the
-    incremental history keeps them.
+51. **A document that is read but may not be used is stored inactive (decided after
+    review).** Every sync validates every document against the master data loaded for that
+    run. Unchanged files are not parsed again (same SHA-256), but they are validated again.
+    Whether an entry is active therefore depends only on the current folder and master data.
+    - **Parsed, number known, validation fails** (new file, changed file, unchanged file, or
+      a rebuild from scratch): the document is stored as an **inactive** entry with the
+      failure as `inactive_reason`, e.g. "vendor V1002 is Inactive in the vendor master".
+      The warning says `indexed as inactive` (first time) or `made inactive` (it was active).
+      A changed file's entry holds the *current* file's document, as a rebuild would.
+    - **Parse fails after the template and number were read** (e.g. a malformed line
+      table): inactive entry whose `doc` holds only the number and type, `parse_error` set,
+      reason "cannot be parsed: ...". Such files are parsed again on every sync. The
+      decision only said what to do when the number is known (store) and when it is not
+      (no entry). A known number with a failed parse was treated as known.
+    - **Parse fails before the number is known** (not a PDF, no template title, number
+      label missing): no entry, a file-level warning in the result and the log (unchanged).
+    - `get_purchase_doc` returns inactive entries, flagged (`active: false`, with the
+      reason), so matching (Task 6) holds the invoice with the real reason, not "PO not
+      found". `None` means no file with that number could be read.
+    - **Inactive entries explain holds only.** No code may use their lines or amounts for
+      coding or PO balance checks. `usable_purchase_doc(entry)` is the only accessor to an
+      entry's document and raises `InactivePurchaseDocError` for inactive entries.
+      `active_purchase_docs` excludes them. A test rejects any `entry.doc` access outside
+      `core/po_index.py` and `models/purchase.py`.
+    - While a failure lasts, the entry stays as it is. If the reason changes, it is updated
+      and `deactivated_at` is kept. Once the document passes again (vendor reactivated),
+      the saved entry is reused without parsing and becomes active (counted as `added`).
+    - **Rebuild = incremental.** Deleting the index and syncing again gives the same entries
+      (timestamps aside) as the incremental sync. A test covers changed, new, invalid,
+      unparseable and master-data cases. Two kinds of history exist only in the incremental
+      index: entries of removed files, and an earlier entry for a file that is now
+      unreadable before its number, or now a duplicate (kept inactive so past decisions stay
+      explainable).
 
 52. **Sync bookkeeping.**
-    - A changed or unchanged file that now fails is counted as `failed`. Its earlier active
-      entry is kept and marked inactive with the failure as `inactive_reason` (no "not
-      indexed" prefix: the reason itself), so stale data is never matched but stays
-      explainable. Only removed files are counted as `deactivated`.
+    - `failed` lists every file in the folder that is not active (invalid, unparseable,
+      duplicate). `deactivated` counts only previously active entries whose file was
+      removed.
     - A file whose inactive entry comes back with the same SHA-256 (restored) is reused
       without parsing and counted as `added`.
     - Two files with the same document number (case and spaces ignored): neither is
-      indexed, both are warned about. The index cannot know which one is right.
+      indexed (no new entry). One `duplicate_doc_no` warning names both files (`files`). An
+      earlier entry for either file is kept, inactive, with reason "document number ... is
+      also in ...". The index cannot know which one is right. Only documents that would
+      otherwise be active are compared, so an invalid copy (stored inactive) does not block
+      a valid document with the same number.
+    - Every warning has `files`: the file names it concerns, which are also the start of
+      its message.
     - A `parser_fingerprint` (code `PARSER_VERSION` + `contract_layout`) is saved. If it
       differs, every file is parsed again. Documents that come out identical count as
       `unchanged` and keep their `indexed_at`.

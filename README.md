@@ -196,7 +196,10 @@ file's SHA-256 with the saved entry:
 | changed (SHA-256 differs) | parsed again, validated, replaces the entry |
 | unchanged | saved entry reused, **not** parsed again, but validated again against the current master data. If it now fails (e.g. its vendor became Inactive), the entry is kept and marked inactive with the reason, and it becomes active again once it passes |
 | removed | entry kept, marked `active: false` with `deactivated_at` and `inactive_reason`, so past decisions stay explainable |
-| fails to parse or validate | warning naming the file and the problem. A file with no active entry is not indexed. An earlier active entry for that file is kept and marked inactive, with the failure as `inactive_reason` |
+| parsed but fails validation (new, changed, unchanged or in a rebuild) | stored as an **inactive** entry with the failure as `inactive_reason`, plus a warning |
+| parse fails after the document number was read | inactive entry holding only the number and type, with `parse_error`, plus a warning. Parsed again on every sync |
+| parse fails before the number is known (not a PDF, no template title) | no entry, file-level warning in the result and the log |
+| two files with the same document number | neither is indexed, one warning naming both files. An earlier entry for either file is kept, inactive |
 | lock file (`~$`), hidden file, non-PDF | skipped (`inputs.ignore_file_prefixes`, `inputs.contract_glob`), listed as `skipped` in the log |
 
 If the parser (`PARSER_VERSION`) or `inputs.contract_layout` changes, every file is parsed
@@ -204,6 +207,9 @@ again on the next sync. The file is written atomically (temp file, then rename),
 when something changed. A corrupt index file stops the run and says to delete it.
 `sync_po_index` returns `added / updated / unchanged / deactivated / failed` file lists
 (`.counts`) and `warnings`, and writes one execution-log event (`step: po_index_sync`).
+`failed` lists every file in the folder that is not active. Rebuilding the index from
+scratch gives the same entries as the incremental sync, apart from the timestamps and the
+history of removed files.
 
 **What is parsed.**
 
@@ -217,7 +223,7 @@ Wrapped text (descriptions, pricing, change-order status) is joined into the row
 line printed in italic under a change order is its `note`. Continuation lines never create
 rows.
 
-**Validation.** A document is indexed only if all of these hold:
+**Validation.** A document is active only if all of these hold:
 PO lines sum to the PO total. For a subcontract, original contract + executed change orders
 = revised contract, and every change order status is recognised as executed or not. Service
 agreement fee components (if listed) sum to the monthly fee. The vendor ID exists, is active,
@@ -231,11 +237,18 @@ not found.
 
 **Lookups.** `get_purchase_doc(index, doc_no)` is an exact match ignoring case and
 surrounding spaces. It returns the index **entry**, active or not, so the caller can see
-whether the document may be used: `entry.active` is False for a removed or no longer valid
-document, and `entry.inactive_reason` says why (e.g. "vendor V1002 is Inactive in the
-vendor master"). Matching then holds the invoice with that reason instead of "PO not
-found". An active entry wins over inactive ones. `None` means the number was never
-indexed. `active_purchase_docs(index)` lists every matchable document. Pulling `SC2410315-03` out of
+whether the document may be used: `entry.active` is False for a removed, invalid or
+unparseable document, and `entry.inactive_reason` says why (e.g. "vendor V1002 is Inactive
+in the vendor master"). Matching then holds the invoice with that reason instead of "PO not
+found". An active entry wins over inactive ones. `None` means no file with that number
+could be read.
+
+**Inactive entries explain holds only.** Their lines and amounts must never be used for
+coding or PO balance checks. `usable_purchase_doc(entry)` is the only way to an entry's
+document: it raises `InactivePurchaseDocError` (with the reason) for an inactive entry.
+`active_purchase_docs(index)` lists every matchable document and leaves inactive ones out.
+A test fails if any module outside `core/po_index.py` and `models/purchase.py` reads
+`entry.doc` directly. Pulling `SC2410315-03` out of
 "Subcontract SC2410315-03" belongs to matching (Task 6).
 
 **Template layout is config.** Titles, field labels, table headers, end-of-table labels,

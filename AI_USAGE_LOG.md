@@ -250,3 +250,42 @@ copies in tmp_path.
   entries described above. Recorded in ASSUMPTIONS #51 for a decision.
 - *Lint tool.* pyflakes had been installed into `.venv` ad hoc. It is now an optional `dev`
   extra in `pyproject.toml` (`pip install -e ".[dev]"`), and the README setup shows it.
+
+**Follow-up 2 (reviewer decision on ASSUMPTIONS #51).**
+- *Decision:* index first-time validation failures as inactive, so a rebuild gives the
+  same entries as an incremental sync.
+- *What changed:*
+  - The sync now records an outcome per file (active / inactive with a document /
+    nothing to store). A parsed document that fails validation (new, changed, unchanged or
+    rebuilt) is stored as an inactive entry with the failure as `inactive_reason`. A
+    changed file's inactive entry now holds the current file's document, not the previous
+    version, because a rebuild would read the current file.
+  - `PurchaseDocParseError` carries `doc_no` and `doc_type` when they were read before the
+    failure. Such a file gets an inactive entry holding only those, with the new
+    `PurchaseDocIndexEntry.parse_error`. A failure before the number is known still
+    creates no entry.
+  - Duplicate numbers: still neither indexed, now one warning naming both files
+    (`POIndexWarning.files`, which every warning now has).
+  - New `usable_purchase_doc(entry)` raises `InactivePurchaseDocError` for inactive
+    entries. It is the only accessor to an entry's document.
+- *Interpretation flagged:* the decision covered "number known, validation fails" and
+  "parse fails before the number is known". The AI treated "parse fails *after* the number
+  is read" as number-known (inactive skeleton entry) and recorded that in #51.
+- *Proving inactive entries are unusable:* a test checks that `usable_purchase_doc` refuses
+  an inactive entry that still holds real lines and amounts, and that
+  `active_purchase_docs` leaves it out. A static AST test fails if any module outside
+  `core/po_index.py` and `models/purchase.py` reads `entry.doc`, and a planted-access test
+  shows the scanner works. Later tasks (matching, rules, coding) must go through the
+  accessor.
+- *New tests:* first-time validation failure (inactive vendor on an empty index, then
+  reactivated without parsing), parse failure with a known number, duplicate of an active
+  entry, and rebuild from scratch equal to an incremental sync. The rebuild scenario
+  covers: changed valid, changed invalid, unparseable with number, new invalid, new valid,
+  garbage file, removed file, unchanged file invalid by master data. The only difference
+  is the removed file's history entry, as documented.
+- *Corrected while testing:* the "parse fails after the number" test expected an
+  "end of table" error. The parser actually rejects the relabelled total row earlier, as
+  an ambiguous continuation line, which is the stricter and correct behaviour. The
+  assertion was fixed, not the parser.
+- *Checked the tests can fail:* not storing invalid documents failed 16 tests. Letting
+  `usable_purchase_doc` return inactive documents failed 1.
