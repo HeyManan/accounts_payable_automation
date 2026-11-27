@@ -170,3 +170,57 @@ and on synthetic workbooks."
   a Future period by its status without a literal in code. The logic is built in Task 9.
 - Bug found while writing the rehearsal tests: a test helper indexed openpyxl's
   `iter_cols` generator. It was fixed in the test. The loader was not affected.
+
+## Task 4: PO and contract index
+
+**Task.** Parse every purchase order, subcontract excerpt and service agreement PDF into
+`PurchaseDoc` with pdfplumber (no LLM). Assign table columns by header x position, join
+wrapped text, parse unit rates, validate against the Task 3 reference data, and keep one
+atomically written JSON index synced by SHA-256 (new / changed / unchanged / removed /
+failed). Add a lookup helper, one log event per sync, and tests on the real files and on
+copies in tmp_path.
+
+**What the AI did.**
+- Dumped the text and the word positions, fonts and sizes of all 12 PDFs before writing
+  code. Findings: labels are Helvetica-Bold at x=40 with values at x=150 (x=135 on service
+  agreements). Table amounts are right-aligned and can start left of their header.
+  Change-order notes ("Submitted 09/28/2026 ...", "No cost change") are in
+  **Helvetica-Oblique**, while wrapped cell text is regular. That gave a layout rule for
+  note vs. wrap instead of a text heuristic.
+- Put the template layout in `settings.yaml inputs.contract_layout`, validated in
+  `config.py`. Also added `ignore_file_prefixes`, `name_equivalents` and
+  `outputs.po_index_file`.
+- Built `core/po_index.py`: positioned word lines, label-font field reading, header-based
+  column assignment by word centre, a row reader that joins continuation lines and refuses
+  ambiguous ones, the three template parsers, validation, index I/O (atomic, fingerprinted),
+  `sync_po_index`, `get_purchase_doc`.
+- Added optional model fields (`unit_rate`, `unit`, `lien_waiver_required`,
+  `lien_waiver_clause`) and the index models.
+- Wrote `tests/pdf_render.py`, which re-renders a real PDF's words at their original
+  positions and fonts with one edit. It was checked first: all 12 re-rendered copies parse
+  identically to the originals. Tests for invalid totals, vendors, projects, cost codes,
+  change orders and fee components then go through the real parser. 77 new tests.
+- Checked the tests can fail: disabling note detection failed 3 tests, disabling reuse of
+  unchanged entries failed 4.
+
+**What was corrected or decided differently from the prompt.**
+- The Task 1 literal scanner flagged three things. A `","` separator in config collided with
+  the thousands separator in money parsing, so punctuation is now always stripped and
+  only joining words are configured. A message named the `Cost_Codes` sheet as a literal;
+  sheet names now come from config. `retainage_keyword: retainage` collided with the existing
+  `HistoryBill.retainage` field name in `reference.py`; the keyword is now "withhold
+  retainage" and `reference.py` was not touched (ASSUMPTIONS #50, #57).
+- "Unchanged → reuse the saved entry": the entry is not parsed again but *is* validated
+  again against the current master data, so the index does not depend on when a file was
+  first seen (ASSUMPTIONS #51).
+- Added a parser fingerprint so a parser or layout change re-parses saved entries. The
+  prompt's SHA-256 check alone would keep stale parse results after a parser fix.
+- A changed file that now fails deactivates its old entry rather than leaving stale data
+  active. Duplicate document numbers index neither file (ASSUMPTIONS #52).
+- The first rehearsal test for a renamed label ("PO No.") edited only one PO and expected
+  no failures. The other six POs correctly failed under the new label. The test now
+  re-renders all seven POs, as a real template change would.
+- `mkstemp` created the index as 0600; the file now gets the normal umask mode.
+- `.gitignore` lacked `reference/` although the README said it was ignored. Added.
+- Not done: the CLI does not call `sync_po_index` yet. It is a library step like the
+  reference loader, to be wired into the pipeline in Task 11.

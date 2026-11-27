@@ -9,9 +9,10 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 3**: configuration, shared data models and the reference data loader.
-> `ap-run` loads and validates the configuration and prints `config OK`. The loader
-> (`core/reference.py`) is a library step; the CLI does not call it yet.
+> Status: **Task 4**: configuration, shared data models, the reference data loader and the
+> PO / contract index. `ap-run` loads and validates the configuration and prints `config OK`.
+> The loader (`core/reference.py`) and the PO index (`core/po_index.py`) are library steps;
+> the CLI does not call them yet (the pipeline, Task 11, will).
 
 ## Setup
 
@@ -59,12 +60,17 @@ src/ap_automation/
   cli.py               `ap-run` entry point (thin layer)
   core/                pipeline steps, one module per step
     reference.py       master data + bill history workbooks -> ReferenceData (Task 3)
+    po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
   prompts/             LLM extraction prompts (later tasks)
 tests/                 pytest suite
 ground_truth/          source of truth, read only: brief, policy, master data, POs, history
 input_batches/         invoice PDFs to process, one folder per batch, read only
 reference/ state/ cache/ runs/   generated at run time, git-ignored
 ```
+
+`tests/pdf_render.py` is a test helper: it re-renders a real contract PDF with one edit
+(a total, a vendor ID) at the original word positions, so tests can feed changed documents
+through the real parser without touching `ground_truth/`.
 
 ## Data models
 
@@ -78,6 +84,7 @@ calls, no rules.
 | `HistoryBill` | One row of the bill history | Task 3 reference loader |
 | `ReferenceData` | All of the above, keyed by ID | Task 3 reference loader |
 | `PurchaseDoc` (+ `PurchaseDocLine`, `ChangeOrder`) | A PO, subcontract or service agreement | Task 4 PO index |
+| `PurchaseDocIndex` (+ `PurchaseDocIndexEntry`) | The saved PO index: one entry per contracts-folder file | Task 4 PO index |
 | `ExtractedInvoice` (+ vendor, line and pay-app parts) | What the LLM read from one PDF; its JSON Schema is the LLM output schema | Task 5 extraction |
 | `MatchResult` (+ `LineMatch`) | Vendor, purchase doc, project, category, entity, line mapping | Task 6 matching |
 | `CheckResult` | Outcome of one rule check (HOLD or INFO, with the reason) | Task 7 rules, Task 8 dedupe |
@@ -167,11 +174,85 @@ such as `25000-25120`), `is_gl_known`, `is_gl_forbidden`, `is_gl_valid`,
 `is_entrata_gl_valid`, `period_for`, `period_status`, `current_open_period`,
 `first_day_of_open_period`, `history_for_vendor`, `history_for_reference`.
 
+## PO and contract index
+
+`ap_automation.core.po_index.sync_po_index(config, reference, logger)` reads every purchase
+order, subcontract excerpt and service agreement in `inputs.contracts_dir` into a
+`PurchaseDoc` and keeps them in one JSON file, the **PO index**. Matching (Task 6) and the
+rules (Task 7) read POs from the index, not from the PDFs. No LLM is used. The documents
+are Hillpointe's own fixed templates, read with `pdfplumber` text and word positions.
+
+**Where it lives.** `outputs.reference_dir / outputs.po_index_file`
+(`reference/po_index.json`, git-ignored). It is derived data: delete it and the next sync
+rebuilds it from the folder. Only the inactive history is lost.
+
+**When it rebuilds.** The sync runs at the start of every pipeline run and compares each
+file's SHA-256 with the saved entry:
+
+| File | What happens |
+|---|---|
+| new | parsed, validated, added |
+| changed (SHA-256 differs) | parsed again, validated, replaces the entry |
+| unchanged | saved entry reused, **not** parsed again, but validated again against the current master data |
+| removed | entry kept, marked `active: false` with `deactivated_at` and `inactive_reason`, so past decisions stay explainable |
+| fails to parse or validate | not indexed, warning naming the file and the problem. An earlier active entry for that file is marked inactive |
+| lock file (`~$`), hidden file, non-PDF | skipped (`inputs.ignore_file_prefixes`, `inputs.contract_glob`), listed as `skipped` in the log |
+
+If the parser (`PARSER_VERSION`) or `inputs.contract_layout` changes, every file is parsed
+again on the next sync. The file is written atomically (temp file, then rename), and only
+when something changed. A corrupt index file stops the run and says to delete it.
+`sync_po_index` returns `added / updated / unchanged / deactivated / failed` file lists
+(`.counts`) and `warnings`, and writes one execution-log event (`step: po_index_sync`).
+
+**What is parsed.**
+
+| Template | Fields |
+|---|---|
+| PURCHASE ORDER | number, date, vendor + vendor ID, project ID + name, description, status, lines (line no, description, cost code, cost type, pricing as printed, unit rate + unit when the pricing states one, amount), PO total |
+| SUBCONTRACT EXCERPT | number, effective date, subcontractor + vendor ID, project, scope, cost code / type (one line), original contract, retainage % (clause 5.2), lien waiver required + clause text (5.3), change order log (id, description, status as printed, executed flag, date, amount, italic note), revised contract |
+| SERVICE AGREEMENT | number, owner as printed, property (project) ID, vendor + ID, term start / end, scope, monthly fee, fee components from the scope as lines without cost codes |
+
+Wrapped text (descriptions, pricing, change-order status) is joined into the row above. A
+line printed in italic under a change order is its `note`. Continuation lines never create
+rows.
+
+**Validation.** A document is indexed only if all of these hold:
+PO lines sum to the PO total. For a subcontract, original contract + executed change orders
+= revised contract, and every change order status is recognised as executed or not. Service
+agreement fee components (if listed) sum to the monthly fee. The vendor ID exists, is active,
+and its name matches the document (case, punctuation and `inputs.name_equivalents` such as
+`&` = `and` ignored). The project ID is on the Projects tab. Each line's cost code exists and
+allows its cost type. The document number is unique in the folder (if two files share one,
+neither is indexed). These are only warnings: the project inside the document number
+(`project_in_doc_no`, e.g. `PO2410315-xxx`) disagrees with the project field, the project
+name differs from the Projects tab, or a subcontract's retainage or lien waiver clause was
+not found.
+
+**Lookups.** `get_purchase_doc(index, doc_no)` is an exact match ignoring case and
+surrounding spaces, active entries only (`include_inactive=True` also finds removed ones).
+`active_purchase_docs(index)` lists every matchable document. Pulling `SC2410315-03` out of
+"Subcontract SC2410315-03" belongs to matching (Task 6).
+
+**Template layout is config.** Titles, field labels, table headers, end-of-table labels,
+clause numbers and the label and note fonts are in `settings.yaml inputs.contract_layout`. If
+a template prints "PO No." instead of "PO Number", change
+`contract_layout.purchase_order.fields.doc_no`.
+
+To build or refresh the index by hand:
+
+```bash
+python -c "from ap_automation.config import load_config; \
+from ap_automation.core.reference import load_reference; \
+from ap_automation.core.po_index import sync_po_index; \
+c = load_config('config/settings.yaml', 'config/rules.yaml'); \
+print(sync_po_index(c, load_reference(c).data).counts)"
+```
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths, workbook sheet names and column headers, workbook value formats, output folders, LLM model, log settings | `config/settings.yaml` |
+| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, output folders, LLM model, log settings | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -205,6 +286,8 @@ Examples:
 | A workbook column was renamed | `inputs.master_data.columns.<sheet>.<field>` in `settings.yaml` |
 | Round half-even instead of half-up | `rounding.mode: ROUND_HALF_EVEN` |
 | Post Future-dated bills to the open period instead of holding them | `periods.future_dated_action: post_to_open` |
+| A PO / contract template label changed | `inputs.contract_layout.<template>.fields.<field>` in `settings.yaml` |
+| Treat another change-order status as not executed | `inputs.contract_layout.subcontract.change_orders.not_executed_markers` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

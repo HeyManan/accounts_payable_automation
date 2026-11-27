@@ -264,3 +264,111 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     A bill dated in a period that is not on the Periods tab at all is always held (OTHER),
     whichever value is set. The decision uses only the period's status on the Periods tab,
     never today's date, so rerunning the same documents gives the same result.
+
+## PO index (Task 4)
+
+44. **Template layout is configuration.** Template titles, field labels, table headers,
+    end-of-table labels, clause numbers, the label font (`Bold`) and the note font
+    (`Oblique`) are in `settings.yaml inputs.contract_layout`, like the workbook column
+    headers. A document's template is the one whose title is printed as a line by itself.
+    No title, or more than one, means it cannot be parsed. A field is a line that starts with
+    its label in the label font. Matching ignores case and extra spaces.
+
+45. **Wrapped text and notes.** A table row starts with text in its first column (Ln / CO).
+    A line with that column empty continues the row above: its text joins the same cells.
+    Only description, pricing and change-order status may wrap. A continuation line with
+    text under an amount, cost code, cost type or date stops the parse instead of guessing
+    which row it belongs to. A line printed entirely in the note font is the note of the
+    change order above (`ChangeOrder.note`), not part of its description. The real files
+    print "Submitted 09/28/2026. Under review by PM. Not approved." and "No cost change" in
+    Helvetica-Oblique. An italic line under a PO line stops the parse, because
+    `PurchaseDocLine` has no note field.
+
+46. **Columns by word centre.** A word belongs to the column whose header starts at or left
+    of the word's centre (within `line_tolerance`). Right-aligned amounts can start left of
+    their header and still land under it.
+
+47. **Fields added to the models (all optional, nothing changed or removed).**
+    - `PurchaseDocLine.unit_rate` and `unit`: parsed from the pricing text when it states
+      exactly one "$rate per unit" ("$38.40 per ton plus tax" → 38.40, ton). This is needed
+      to suggest a likely PO for an invoice without a PO reference. "Lump sum", "Rate per
+      rental agreement" and "Per quote Q-88310" give none. `pricing` stays as printed.
+    - `PurchaseDoc.lien_waiver_required` and `lien_waiver_clause`: the subcontract itself
+      requires a waiver (Article 5.3), and the clause text names the type ("conditional ...
+      for the current payment amount", Policy §5). `Vendor.lien_waiver_required` is the
+      vendor master's view. Task 7 can use either.
+    - `PurchaseDocIndexEntry` and `PurchaseDocIndex` are new models in `models/purchase.py`.
+      They are persistent data, like `Ledger`. Each entry stores `source_file` (file name in
+      the contracts folder, also the entry key), `source_sha256`, `indexed_at`, `active`,
+      and `deactivated_at` and `inactive_reason` for inactive entries.
+
+48. **How each template fills `lines`.** A PO has one line per table row. A subcontract has
+    one line: its header cost code / type, the scope as description, and the revised
+    contract as amount, so every document's lines carry its coding. A service agreement has
+    one line per fee component listed in the scope, without cost codes. With no components
+    (SA-PGATH-2026) the lines are empty rather than one invented line. The whole monthly
+    fee is then the one amount to match. `doc_date` is None for service agreements (only a
+    term is printed). `total` is set only for POs (as the Task 2 model says).
+
+49. **Change-order executed flag.** `executed` is False if the status contains a
+    `not_executed_markers` word (pending, not executed, proposed, rejected, void). It is True
+    only if the status *equals* an `executed_statuses` value ("Executed"). Otherwise it is
+    None. A subcontract with an unrecognised status is not indexed, because original +
+    executed COs = revised contract cannot be checked (and Policy §1: hold, don't guess).
+
+50. **Retainage and lien waiver from the contract text.** Retainage % is the single
+    percentage printed in clause `retainage_clause` (5.2), if that clause contains
+    `retainage_keyword` ("ten percent (10%)" → 10). A clause with no digits, or two
+    different percentages, gives None. `lien_waiver_required` is True when clause 5.3
+    mentions a lien waiver. It is never set to False from absence, only None. Both Nones are
+    warnings, not failures: the subcontract is still indexed and the rules (Task 7) hold
+    what they cannot check. The retainage keyword is "withhold retainage" because the bare
+    word "retainage" is also a `HistoryBill` field name in `reference.py`, which the Task 1
+    literal scanner would flag.
+
+51. **Unchanged files are validated again on every sync.** They are not parsed again (same
+    SHA-256), but vendor, project and cost-code checks run against the master data loaded
+    for this run. The index then depends only on the current folder and master data, not on
+    when a file was first seen. Example: if a vendor is made Inactive in the workbook, its
+    POs drop out on the next run, with a warning.
+
+52. **Sync bookkeeping.**
+    - A changed file that now fails is counted as `failed`. Its earlier active entry is marked
+      inactive with the failure as `inactive_reason`, so stale data is never matched. Only
+      removed files are counted as `deactivated`.
+    - A file whose inactive entry comes back with the same SHA-256 (restored) is reused
+      without parsing and counted as `added`.
+    - Two files with the same document number (case and spaces ignored): neither is
+      indexed, both are warned about. The index cannot know which one is right.
+    - A `parser_fingerprint` (code `PARSER_VERSION` + `contract_layout`) is saved. If it
+      differs, every file is parsed again. Documents that come out identical count as
+      `unchanged` and keep their `indexed_at`.
+    - The file is rewritten only when its content changes, so an unchanged rerun leaves
+      it byte-for-byte the same. A corrupt index stops the run, since deleting it silently
+      would lose the inactive history.
+
+53. **Vendor name match is exact after normalising.** Case, punctuation, spacing and
+    `inputs.name_equivalents` (`&` = `and`) are ignored. Legal suffixes (LLC, Inc) are *not*
+    dropped: these are Hillpointe's own documents and should use the vendor master name.
+    "Ridgeway Equipment Rentals" therefore does not match V1002. Suffix-tolerant matching of
+    vendor invoices belongs to Task 6.
+
+54. **Warnings that still index.** The project in the document number
+    (`project_in_doc_no`, e.g. `^PO(?P<project>\d+)-`) disagrees with the project field. The
+    check runs only when the pattern matches; service agreements have none. The project
+    name differs from the Projects tab (an extra check, not in the task list). A
+    subcontract's retainage or lien waiver is unknown (#50).
+
+55. **Amounts are exact.** Money with fractions of a cent makes the document fail (the
+    `Money` model rejects it) instead of being rounded. A purchase document's printed
+    amounts are the contract, so rounding them would be a guess.
+
+56. **Skipped files.** Names starting with `inputs.ignore_file_prefixes` (`~$`, `.`) and
+    files not matching `contract_glob` are skipped and listed under `skipped` in the log
+    event. The glob is case-sensitive, so a `.PDF` file shows up there rather than vanishing
+    silently. `ignore_file_prefixes` is meant for the invoice inboxes too (Task 5).
+
+57. **Punctuation between fee components is not configured.** `component_joiners` holds only
+    words (`and`). Commas, semicolons and colons around a component are always removed. A
+    comma cannot be a config value because the literal scanner would then flag the
+    thousands separator in money parsing.
