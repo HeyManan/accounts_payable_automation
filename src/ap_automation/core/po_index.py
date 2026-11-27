@@ -1,7 +1,8 @@
 """PO index: purchase orders, subcontracts and service agreements as PurchaseDoc records.
 
     result = sync_po_index(config, reference, logger)   # at the start of every run
-    doc = get_purchase_doc(result.index, "SC2410315-06")
+    entry = get_purchase_doc(result.index, "SC2410315-06")   # None if never indexed
+    if entry is not None and entry.active: doc = entry.doc   # else entry.inactive_reason
 
 The documents use Hillpointe's own fixed templates, so they are read with plain PDF text
 extraction (pdfplumber), not the LLM. How each template is printed (title, field labels,
@@ -29,7 +30,8 @@ The index (settings: outputs.reference_dir / outputs.po_index_file) keeps one en
 file. sync_po_index compares SHA-256 digests: new and changed files are parsed, unchanged
 files reuse the saved entry (validated again against the current reference data, but not
 parsed again), and entries whose file is gone or no longer valid are kept but marked
-inactive so earlier decisions stay explainable. The file is written atomically.
+inactive with an `inactive_reason`, so earlier decisions stay explainable and matching can
+hold an invoice with the real reason. The file is written atomically.
 """
 
 from __future__ import annotations
@@ -801,7 +803,7 @@ def _check_vendor(doc: PurchaseDoc, ref: ReferenceData, config: Config, out: Val
         out.errors.append(f"vendor {doc.vendor_id} is not in the vendor master")
         return
     if not refdata.is_active_vendor(master, config.rules):
-        out.errors.append(f"vendor {doc.vendor_id} has status {master.status!r}, not active")
+        out.errors.append(f"vendor {doc.vendor_id} is {master.status} in the vendor master")
     equivalents = config.settings.inputs.name_equivalents
     if doc.vendor_name is None or normalize_name(doc.vendor_name, equivalents) != normalize_name(
         master.name, equivalents
@@ -982,6 +984,18 @@ class _Candidate:
     status: Literal["added", "updated", "unchanged"]
 
 
+_REMOVED = "file removed from the contracts folder"
+
+
+def _failure_text(
+    name: str, old: Mapping[str, PurchaseDocIndexEntry], failed: Mapping[str, str]
+) -> str:
+    """Warning text: an entry that was active is made inactive; otherwise not indexed."""
+    prev = old.get(name)
+    action = "made inactive" if prev is not None and prev.active else "not indexed"
+    return f"{action}: {failed[name]}"
+
+
 def _warning(kind: POIndexWarningKind, name: str, doc_no: str | None, text: str) -> POIndexWarning:
     return POIndexWarning(kind=kind, source_file=name, doc_no=doc_no, message=f"{name}: {text}")
 
@@ -1032,8 +1046,10 @@ def sync_po_index(
 
     new file -> parse, validate, add; changed file (SHA-256 differs) -> parse, validate,
     replace; unchanged -> reuse the saved entry (validated again, not parsed again);
-    file removed -> entry kept, marked inactive; parse or validation failure -> not
-    indexed, warning (a previously active entry for that file is marked inactive).
+    file removed -> entry kept, marked inactive; parse or validation failure -> warning,
+    and the file is not indexed, or, if it had an active entry (e.g. an unchanged PO whose
+    vendor is now Inactive), that entry is kept and marked inactive with the failure as its
+    inactive_reason. An inactive entry that validates again becomes active again.
     Paths default to settings.yaml; the overrides exist for tests.
     """
     inputs = config.settings.inputs
@@ -1063,14 +1079,16 @@ def sync_po_index(
             cand = _read_or_reuse(file, file_sha256(file), old.get(name), reuse, layout)
         except (PurchaseDocParseError, OSError) as exc:
             failed[name] = f"cannot be parsed: {exc}"
-            warnings.append(_warning("unreadable", name, None, failed[name]))
+            warnings.append(_warning("unreadable", name, None, _failure_text(name, old, failed)))
             continue
         check = validate_purchase_doc(cand.doc, reference, config)
         for kind, text in check.warnings:
             warnings.append(_warning(kind, name, cand.doc.doc_no, text))
         if check.errors:
-            failed[name] = "not indexed: " + "; ".join(check.errors)
-            warnings.append(_warning("invalid", name, cand.doc.doc_no, failed[name]))
+            failed[name] = "; ".join(check.errors)
+            warnings.append(
+                _warning("invalid", name, cand.doc.doc_no, _failure_text(name, old, failed))
+            )
             continue
         candidates[name] = cand
 
@@ -1082,11 +1100,12 @@ def sync_po_index(
             continue
         for name in names:
             others = ", ".join(n for n in names if n != name)
-            failed[name] = (
-                f"not indexed: document number {candidates[name].doc.doc_no} is also in {others}"
-            )
+            failed[name] = f"document number {candidates[name].doc.doc_no} is also in {others}"
             warnings.append(
-                _warning("duplicate_doc_no", name, candidates[name].doc.doc_no, failed[name])
+                _warning(
+                    "duplicate_doc_no", name, candidates[name].doc.doc_no,
+                    _failure_text(name, old, failed),
+                )
             )
             del candidates[name]
 
@@ -1109,15 +1128,19 @@ def sync_po_index(
     for name, prev in old.items():
         if name in entries:
             continue
-        if not prev.active:
+        # Every file still in the folder is either a candidate or failed, so a file that is
+        # not failed here was removed.
+        reason = failed.get(name, _REMOVED)
+        if prev.active:
+            entries[name] = prev.model_copy(
+                update={"active": False, "deactivated_at": now, "inactive_reason": reason}
+            )
+            if name not in present:
+                deactivated.append(name)
+        elif prev.inactive_reason != reason:  # still inactive, for a different reason now
+            entries[name] = prev.model_copy(update={"inactive_reason": reason})
+        else:
             entries[name] = prev
-            continue
-        reason = failed.get(name, "file removed from the contracts folder")
-        entries[name] = prev.model_copy(
-            update={"active": False, "deactivated_at": now, "inactive_reason": reason}
-        )
-        if name not in present:
-            deactivated.append(name)
 
     entries = dict(sorted(entries.items()))
     if saved is not None and saved.entries == entries and saved.parser_fingerprint == fingerprint:
@@ -1146,22 +1169,26 @@ def sync_po_index(
 # ---------------------------------------------------------------------------
 
 
-def get_purchase_doc(
-    index: PurchaseDocIndex, doc_no: str, include_inactive: bool = False
-) -> PurchaseDoc | None:
-    """The active document with this exact number (case and surrounding spaces ignored).
+def get_purchase_doc(index: PurchaseDocIndex, doc_no: str) -> PurchaseDocIndexEntry | None:
+    """The index entry with this exact number (case and surrounding spaces ignored).
 
-    With include_inactive, an inactive entry is returned when no active one matches (the
-    most recently indexed), so a past decision can be explained.
+    Returns the entry, not just the document, so the caller sees whether it may be used:
+    - `entry.active` True: the document may be matched (`entry.doc`).
+    - `entry.active` False: the document is known but must not be billed against;
+      `entry.inactive_reason` says why (e.g. "vendor V1002 is Inactive in the vendor
+      master", "file removed from the contracts folder"). Matching holds the invoice with
+      that reason rather than "PO not found".
+    An active entry wins over inactive ones; among inactive entries the most recently
+    deactivated is returned. None means the number is not in the index at all.
     """
     key = doc_no_key(doc_no)
     matches = [e for e in index.entries.values() if doc_no_key(e.doc.doc_no) == key]
     for entry in matches:
         if entry.active:
-            return entry.doc
-    if include_inactive and matches:
-        return max(matches, key=lambda e: e.indexed_at).doc
-    return None
+            return entry
+    if not matches:
+        return None
+    return max(matches, key=lambda e: (e.deactivated_at or e.indexed_at, e.indexed_at))
 
 
 def active_purchase_docs(index: PurchaseDocIndex) -> list[PurchaseDoc]:

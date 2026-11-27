@@ -30,7 +30,7 @@ from ap_automation.core.po_index import (
 )
 from ap_automation.core.reference import load_reference
 from ap_automation.log import ExecutionLogger
-from ap_automation.models import PurchaseDoc, ReferenceData
+from ap_automation.models import PurchaseDoc, PurchaseDocIndexEntry, ReferenceData
 from tests.pdf_render import drop_line_starting, replace_word, rewrite_pdf
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -63,9 +63,18 @@ def real(config: Config, ref: ReferenceData, tmp_path_factory) -> POIndexSync:
 
 
 def _doc(result: POIndexSync, doc_no: str) -> PurchaseDoc:
-    doc = get_purchase_doc(result.index, doc_no)
-    assert doc is not None, f"{doc_no} not indexed"
-    return doc
+    """The active document with this number (fails the test if missing or inactive)."""
+    entry = get_purchase_doc(result.index, doc_no)
+    assert entry is not None, f"{doc_no} not indexed"
+    assert entry.active, f"{doc_no} is inactive: {entry.inactive_reason}"
+    return entry.doc
+
+
+def _inactive(result: POIndexSync, doc_no: str) -> PurchaseDocIndexEntry:
+    entry = get_purchase_doc(result.index, doc_no)
+    assert entry is not None, f"{doc_no} not in the index"
+    assert entry.active is False and entry.inactive_reason
+    return entry
 
 
 def _src(config: Config, doc_no: str) -> Path:
@@ -319,7 +328,7 @@ def test_new_file_is_added(folder: Folder) -> None:
     parked.rename(held)
     result = folder.sync()
     assert result.added == [held.name] and len(result.unchanged) == 11
-    assert get_purchase_doc(result.index, "SA-PGATH-2026") is not None
+    _doc(result, "SA-PGATH-2026")
 
 
 def test_removed_file_becomes_inactive(folder: Folder) -> None:
@@ -331,9 +340,10 @@ def test_removed_file_becomes_inactive(folder: Folder) -> None:
     entry = result.index.entries[path.name]
     assert entry.active is False and entry.deactivated_at == folder.time
     assert "removed" in entry.inactive_reason
-    assert get_purchase_doc(result.index, "PO241088-009") is None
-    kept = get_purchase_doc(result.index, "PO241088-009", include_inactive=True)
-    assert kept is not None and kept.total == Decimal("8000.00")
+    kept = _inactive(result, "PO241088-009")  # still found, flagged inactive
+    assert kept == entry and kept.doc.total == Decimal("8000.00")
+    assert pi.active_purchase_docs(result.index) == [
+        e.doc for e in result.index.entries.values() if e.doc.doc_no != "PO241088-009"]
     # a later sync keeps the inactive entry unchanged
     again = folder.sync()
     assert again.counts["deactivated"] == 0
@@ -379,7 +389,8 @@ def test_document_without_a_template_title_is_unreadable(folder: Folder) -> None
         ("PO2410315-014", replace_word("$25,000.00", "$26,000.00"),
          "PO lines sum to $25,000.00 but the PO total is $26,000.00"),
         ("PO2410315-014", replace_word("(V1002)", "(V9999)"), "V9999 is not in the vendor master"),
-        ("PO2410315-014", replace_word("(V1002)", "(V1092)"), "status 'Inactive'"),
+        ("PO2410315-014", replace_word("(V1002)", "(V1092)"),
+         "vendor V1092 is Inactive in the vendor master"),
         ("PO2410315-014", replace_word("Ridgeway", "Ridgeline"), "does not match"),
         ("PO2410315-014", replace_word("(V1002)", "V1002"), "no vendor ID printed"),
         ("PO2410315-014", replace_word("2410315", "2499999"), "project 2499999 is not on the"),
@@ -421,7 +432,15 @@ def test_changed_file_that_fails_deactivates_the_old_entry(folder: Folder) -> No
     assert result.failed == [name] and result.counts["deactivated"] == 0
     entry = result.index.entries[name]
     assert entry.active is False and "PO lines sum" in entry.inactive_reason
-    assert get_purchase_doc(result.index, "PO2410315-014") is None
+    assert _inactive(result, "PO2410315-014") == entry
+    (warning,) = result.warnings
+    assert warning.message.startswith(f"{name}: made inactive: PO lines sum")
+
+
+def _with_vendor_status(ref: ReferenceData, vendor_id: str, status: str) -> ReferenceData:
+    vendors = dict(ref.vendors)
+    vendors[vendor_id] = vendors[vendor_id].model_copy(update={"status": status})
+    return ref.model_copy(update={"vendors": vendors})
 
 
 def test_unchanged_file_is_revalidated_against_current_reference(
@@ -429,13 +448,60 @@ def test_unchanged_file_is_revalidated_against_current_reference(
 ) -> None:
     folder.sync()
     parse_calls.clear()
-    vendors = dict(ref.vendors)
-    vendors["V1009"] = vendors["V1009"].model_copy(update={"status": "Inactive"})
-    folder.ref = ref.model_copy(update={"vendors": vendors})
+    folder.ref = _with_vendor_status(ref, "V1009", "Inactive")
     result = folder.sync()
     assert parse_calls == []  # not parsed again
     assert sorted(result.failed) == ["PO2410315-019.pdf", "PO241088-022.pdf"]
-    assert get_purchase_doc(result.index, "PO241088-022") is None
+    assert result.counts["deactivated"] == 0  # deactivated counts removed files only
+    _inactive(result, "PO241088-022")
+
+
+def test_unchanged_doc_failing_recheck_stays_inactive_with_reason(
+    folder: Folder, ref: ReferenceData, parse_calls: list[str]
+) -> None:
+    """An unchanged PO whose vendor is now Inactive keeps its entry, flagged inactive with
+    the real reason, so matching can hold the invoice for that instead of "PO not found"."""
+    first = folder.sync()
+    parse_calls.clear()
+    folder.ref = _with_vendor_status(ref, "V1002", "Inactive")
+    result = folder.sync()
+
+    entry = _inactive(result, "PO2410315-014")
+    assert entry.inactive_reason == "vendor V1002 is Inactive in the vendor master"
+    assert entry.deactivated_at == folder.time
+    assert entry.doc == first.index.entries["PO2410315-014.pdf"].doc  # kept as indexed
+    assert result.failed == ["PO2410315-014.pdf"]
+    (warning,) = result.warnings
+    assert warning.kind == "invalid" and warning.message == (
+        "PO2410315-014.pdf: made inactive: vendor V1002 is Inactive in the vendor master")
+    assert pi.load_po_index(folder.index).entries["PO2410315-014.pdf"] == entry  # saved
+    assert parse_calls == []
+
+    # still failing on the next run: unchanged, same reason, no new deactivation time
+    again = folder.sync()
+    assert _inactive(again, "PO2410315-014") == entry
+
+    # a different reason now replaces the old one, keeping the deactivation time
+    folder.ref = ref.model_copy(update={"vendors": {
+        k: v for k, v in ref.vendors.items() if k != "V1002"}})
+    moved = _inactive(folder.sync(), "PO2410315-014")
+    assert moved.inactive_reason == "vendor V1002 is not in the vendor master"
+    assert moved.deactivated_at == entry.deactivated_at
+
+    # vendor active again: the entry is reused (not parsed) and active again
+    folder.ref = ref
+    back = folder.sync()
+    assert back.added == ["PO2410315-014.pdf"] and parse_calls == []
+    restored = back.index.entries["PO2410315-014.pdf"]
+    assert restored.active and restored.inactive_reason is None
+    assert _doc(back, "PO2410315-014").total == Decimal("25000.00")
+
+
+def test_lookup_returns_none_only_for_unknown_numbers(folder: Folder) -> None:
+    folder.edit("PO2410315-014", replace_word("$25,000.00", "$26,000.00"))
+    result = folder.sync()  # a new file that fails is never indexed
+    assert get_purchase_doc(result.index, "PO2410315-014") is None
+    assert get_purchase_doc(result.index, "PO9999999-001") is None
 
 
 def test_duplicate_document_numbers_index_neither(folder: Folder) -> None:
@@ -455,7 +521,7 @@ def test_project_in_doc_no_mismatch_warns_but_indexes(folder: Folder) -> None:
     (warning,) = result.warnings
     assert warning.kind == "project_in_doc_no"
     assert "names project 241088 but the project field is 2410315" in warning.message
-    assert get_purchase_doc(result.index, "PO241088-014") is not None
+    _doc(result, "PO241088-014")
 
 
 def test_missing_retainage_clause_warns_but_indexes(folder: Folder) -> None:
@@ -491,7 +557,7 @@ def test_renamed_label_is_a_config_change(folder: Folder, tmp_path: Path) -> Non
     settings.write_text(yaml.safe_dump(raw), encoding="utf-8")
     result = folder.sync(load_config(settings, RULES))
     assert result.failed == []
-    assert get_purchase_doc(result.index, "PO2410315-014") is not None
+    _doc(result, "PO2410315-014")
 
 
 def test_corrupt_index_fails_loudly(folder: Folder) -> None:
