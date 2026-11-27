@@ -77,32 +77,43 @@ approvals:
 # ---------------------------------------------------------------------------
 # Exception codes: Policy §12
 # ---------------------------------------------------------------------------
+# Keyed by purpose so code refers to e.g. rules.exception_codes.duplicate and never to a
+# code literal. Rename a code or change a route here without touching code. Codes must be unique.
 exception_codes:
-  DUP:
+  duplicate:                                  # Policy §10, §12
+    code: DUP
     meaning: Already entered in Intacct or Entrata, or in a prior run
     route: AP Manager
-  NOPO:
+  no_po:                                      # Policy §6, §12
+    code: NOPO
     meaning: No PO or subcontract reference, or project cannot be confirmed
     route: Project Manager
-  OVERPO:
+  over_po:                                    # Policy §6, §12
+    code: OVERPO
     meaning: Exceeds remaining PO balance by more than the over-PO tolerance
     route: Project Manager and Supply Chain
-  UNAPPCO:
+  unapproved_change_order:                    # Policy §5, §12
+    code: UNAPPCO
     meaning: Bills a change order that is not executed
     route: Project Manager; return to subcontractor
-  LIEN:
+  lien_waiver_missing:                        # Policy §5, §12
+    code: LIEN
     meaning: Required lien waiver missing
     route: Construction Compliance (Projects & Compliance)
-  COI:
+  coi_expired:                                # Policy §5, §12
+    code: COI
     meaning: Vendor insurance certificate expired
     route: Construction Compliance (Projects & Compliance)
-  NEWVEND:
+  new_vendor:                                 # Policy §8, §12
+    code: NEWVEND
     meaning: Vendor not in the vendor master
     route: Vendor Master team
-  BANKCHG:
+  bank_change:                                # Policy §8, §12
+    code: BANKCHG
     meaning: Payment instructions or contact details differ from the vendor master
     route: Treasury
-  OTHER:
+  other:                                      # Policy §11, §12
+    code: OTHER
     meaning: Anything else that needs a person. Explain it.
     route: AP Manager
 

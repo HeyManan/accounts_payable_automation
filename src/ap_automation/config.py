@@ -265,8 +265,33 @@ class Approvals(_StrictModel):
 
 
 class ExceptionCode(_StrictModel):
+    code: str
     meaning: str
     route: str
+
+
+class ExceptionCodes(_StrictModel):
+    """Exception codes keyed by purpose, so code never names a code literal (Policy §12)."""
+
+    duplicate: ExceptionCode
+    no_po: ExceptionCode
+    over_po: ExceptionCode
+    unapproved_change_order: ExceptionCode
+    lien_waiver_missing: ExceptionCode
+    coi_expired: ExceptionCode
+    new_vendor: ExceptionCode
+    bank_change: ExceptionCode
+    other: ExceptionCode
+
+    @model_validator(mode="after")
+    def _unique_codes(self) -> ExceptionCodes:
+        seen: dict[str, str] = {}
+        for purpose in type(self).model_fields:
+            code = getattr(self, purpose).code
+            if code in seen:
+                raise ValueError(f"code '{code}' is used by both {seen[code]} and {purpose}")
+            seen[code] = purpose
+        return self
 
 
 class Rounding(_StrictModel):
@@ -286,7 +311,7 @@ class Rules(_StrictModel):
     gl: GLRules
     po_matching: POMatching
     approvals: Approvals
-    exception_codes: dict[str, ExceptionCode] = Field(min_length=1)
+    exception_codes: ExceptionCodes
     rounding: Rounding
 
 

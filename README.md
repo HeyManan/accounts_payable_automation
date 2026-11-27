@@ -95,7 +95,8 @@ Examples:
 |---|---|
 | Raise the over-PO tolerance to $1,000 | `po_matching.over_po_tolerance: "1000.00"` |
 | CFO approval above $50,000 | `approvals.corporate.additional[0].threshold: "50000.00"` |
-| Route BANKCHG to someone else | `exception_codes.BANKCHG.route` |
+| Route BANKCHG to someone else | `exception_codes.bank_change.route` |
+| Rename an exception code | `exception_codes.<purpose>.code` (codes must stay unique) |
 | Allocation rounding to a different entity | `rounding.allocation_difference_to_entity` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation

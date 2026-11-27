@@ -70,7 +70,27 @@ def config() -> Config:
 def test_real_config_loads(config: Config) -> None:
     assert config.settings.project_root == REPO_ROOT
     assert config.settings.inputs.invoice_batches
-    assert config.rules.exception_codes
+    assert config.rules.exception_codes.duplicate.code
+
+
+def test_exception_codes_match_policy(config: Config) -> None:
+    """Policy §12: nine codes, each with a meaning and a route, keyed by purpose."""
+    codes = config.rules.exception_codes
+    by_purpose = {purpose: getattr(codes, purpose) for purpose in type(codes).model_fields}
+    assert {p: e.code for p, e in by_purpose.items()} == {
+        "duplicate": "DUP",
+        "no_po": "NOPO",
+        "over_po": "OVERPO",
+        "unapproved_change_order": "UNAPPCO",
+        "lien_waiver_missing": "LIEN",
+        "coi_expired": "COI",
+        "new_vendor": "NEWVEND",
+        "bank_change": "BANKCHG",
+        "other": "OTHER",
+    }
+    assert codes.bank_change.route == "Treasury"
+    for entry in by_purpose.values():
+        assert entry.meaning and entry.route
 
 
 def test_money_values_are_decimal(config: Config) -> None:
@@ -164,6 +184,9 @@ def test_missing_settings_key_names_the_key(tmp_path: Path, key: str) -> None:
         "po_matching.over_po_tolerance",
         "approvals.corporate.additional",
         "exception_codes",
+        "exception_codes.over_po",
+        "exception_codes.duplicate.code",
+        "exception_codes.bank_change.route",
         "rounding.allocation_difference_to_entity",
     ],
 )
@@ -206,6 +229,35 @@ def test_reversed_gl_range_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ConfigError) as exc:
         load_config(SETTINGS, _write_rules(tmp_path, data))
     assert "gl.forbidden_accounts.0" in str(exc.value)
+
+
+def test_duplicate_exception_code_is_rejected(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    data["exception_codes"]["no_po"]["code"] = data["exception_codes"]["duplicate"]["code"]
+    with pytest.raises(ConfigError) as exc:
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert "exception_codes" in str(exc.value)
+    assert "duplicate and no_po" in str(exc.value)
+
+
+def test_unknown_exception_purpose_is_rejected(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    data["exception_codes"]["late_fee"] = {"code": "LATE", "meaning": "x", "route": "y"}
+    with pytest.raises(ConfigError) as exc:
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert "exception_codes.late_fee" in str(exc.value)
+
+
+def test_exception_code_and_route_change_is_picked_up(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    data["exception_codes"]["bank_change"] = {
+        "code": "PAYCHG",
+        "meaning": "Payment details changed",
+        "route": "Treasury and Controller",
+    }
+    cfg = load_config(SETTINGS, _write_rules(tmp_path, data))
+    assert cfg.rules.exception_codes.bank_change.code == "PAYCHG"
+    assert cfg.rules.exception_codes.bank_change.route == "Treasury and Controller"
 
 
 def test_rule_change_is_picked_up(tmp_path: Path) -> None:
