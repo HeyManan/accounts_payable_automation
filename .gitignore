@@ -1,2 +1,20 @@
+# Secrets
 .env
+
+# Python
 .venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Generated at runtime (committed deliberately only in Task 12)
+state/
+runs/
+cache/
+
+# OS / Office lock files
+.DS_Store
+~$*
