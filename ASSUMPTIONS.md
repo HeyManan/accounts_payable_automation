@@ -11,7 +11,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
 
 2. **Construction approval basis is gross work before retainage.** §13 says "gross work billed
    exceeds $100,000". For a pay application that is the gross work line before retainage. For
-   an ordinary construction invoice with no retainage, it is the bill total.
+   a construction invoice that is not a pay application, "gross" is the bill total including
+   tax (and any freight, delivery or surcharges on the bill).
 
 3. **Service agreement fee match is exact.** §6 says stabilized service invoices "must match the
    monthly fee". Configured as `po_matching.service_agreement_fee_tolerance: "0.00"`, which can
@@ -37,11 +38,12 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
    department heads, so the approver is recorded as "Department head" of the department
    (`approvals.corporate.primary.title`).
 
-8. **Bill-to corrections have no exception code.** §2 says an invoice addressed to the wrong
-   Hillpointe entity is posted to the correct entity and noted in the exception log as
-   *informational*, not a hold. §12 defines no code for this, so none was added. The rules task
-   decides how to show it (proposed: an informational note on the entered bill, not an
-   exception code).
+8. **Bill-to corrections have no exception code, but are logged as INFO.** §2 says an invoice
+   addressed to the wrong Hillpointe entity is posted to the correct entity and noted in the
+   exception log as *informational*, not a hold. §12 defines no code for this, so none is added
+   to `exception_codes`. The bill is entered, and it still gets a row in `exception_log.csv`
+   with status `INFO` (entered), a blank exception code, and a reason naming the addressed and
+   the corrected entity. Held documents have status `HOLD` with their exception code and route.
 
 9. **LLM temperature is not sent.** The task asked for `temperature: 0`, but the Claude API
    rejects sampling parameters on the configured model (`claude-opus-5-5` returns HTTP 400 for

@@ -38,3 +38,12 @@ names), and README / ASSUMPTIONS / this log."
   so the config module stays free of CLI concerns.
 - `pytest` is a main dependency as the task asked, not a dev extra, so `pip install -e .` is enough
   to run the tests.
+
+**Follow-up (reviewer feedback).**
+- I flagged that exceptions keyed by code would force pipeline code to name codes like `DUP`
+  directly. The reviewer asked to re-key them by purpose: `exception_codes.duplicate: {code: DUP,
+  meaning, route}`. `config.py` now has an explicit `ExceptionCodes` model, so a missing or unknown
+  purpose is named in the error and duplicate codes are rejected. Tests were updated and added.
+- ASSUMPTIONS #8: bill-to corrections get no code but appear in `exception_log.csv` with status
+  `INFO` (entered); held documents are `HOLD`.
+- ASSUMPTIONS #2: for non-pay-app construction invoices, "gross" is the bill total including tax.
