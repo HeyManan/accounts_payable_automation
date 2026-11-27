@@ -66,3 +66,74 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
 13. **Open periods are not in YAML.** §7 states September 2026 is closed and October 2026 is
     open. The same status is on the Periods tab, which is the source read at run time, so a
     period change is a workbook edit.
+
+## Data models (Task 2)
+
+14. **Money is whole cents; fractions of a cent are rejected, not rounded.** A model never
+    rounds silently. Code that computes amounts (tax allocation, retainage, allocation splits)
+    rounds with `rules.yaml rounding.quantum` first. The cent (`0.01`) in `models/types.py` is
+    the currency's minor unit, a data-format fact. The rounding method and where rounding
+    differences go stay policy in `rules.yaml`.
+
+15. **Quantities and unit rates are not money.** They use `Number` (exact `Decimal`, floats
+    rejected, any precision), because rates such as `$38.405` per unit can have more than 2
+    decimals. Only amounts are `Money`.
+
+16. **Percentages vs fractions.** Fields named `*_pct` hold the percentage as printed (`10`
+    means 10%: retainage). `AllocationShare.fraction` holds the workbook's 0 to 1 value
+    (`0.40`). The names say which one you have.
+
+17. **Every LLM field is required but nullable in the JSON Schema.** The model must answer
+    every field, with `null` when the document does not show it, so nothing is left out
+    silently. In Python the same fields are optional and default to `None` (lists to `[]`).
+    `title` and `default` are removed from the schema, and decimals are `type: string`
+    (a JSON number would arrive as a float and be rejected). No `pattern`, length or number
+    constraints are used: the Claude structured-output docs do not list them as supported, so
+    formats are checked by the pydantic validators instead.
+
+18. **`source_file` and `source_sha256` are not in the LLM schema.** The extraction code knows
+    them and adds them when it validates the answer. The LLM cannot misreport which file it read.
+
+19. **Extraction is "as printed".** Signs follow the document (parentheses = negative), so a
+    credit memo's total is negative in `ExtractedInvoice`. Pay-app line retainage is positive
+    as printed. Turning these into Adjustment lines and negative retainage lines is coding
+    (Task 9), not extraction. Blank strings from the LLM become `None`.
+
+20. **Lists default to empty, not `None`.** `lines`, `stamps`, `notes`, `change_orders`,
+    `checks` and similar lists start as `[]`. "No lines printed" and "unknown" are treated the
+    same; a rule that needs lines holds when the list is empty.
+
+21. **Extra extraction fields beyond the brief's list.** Added because the real documents show
+    them and a rule needs them: `document_title`, `bill_to_care_of` (stabilized invoices are
+    addressed "Pointe Grand Simpsonville c/o Hillpointe Property Management, LLC"),
+    `bill_to_attention`, `bill_to_address`, vendor `bank_name` and `bank_account_last4`
+    (APINBOX_0006 prints a new account ending 9930; the vendor master has bank last 4),
+    `lien_waiver_type` and `lien_waiver_through_date` (§5 requires a *conditional* waiver
+    for the *current* payment), `original_invoice_date`, and per-line `taxable` (only when
+    the document marks it).
+
+22. **`CheckResult.passed` and `severity`.** `passed=True` means nothing to report. A failed
+    check has `severity` `HOLD` (not entered; needs an `exception_key`) or `INFO` (entered and
+    noted, e.g. a bill-to correction, which has no exception code per #8).
+
+23. **Consistency checks in `Decision` and `LedgerRecord`.** A HELD decision has no bill lines
+    or Entrata rows (§11), at least one failed HOLD check and a route. An ENTERED decision has
+    output rows, approvers (§13 requires them; a missing approver must become a hold, never a
+    guess) and no failed HOLD check. An ENTERED ledger record has a vendor ID, an invoice key
+    and an amount. These keep records internally consistent. They make no policy decisions.
+
+24. **Vendor master quirks.** The Vendors tab has no email column, so `Vendor.email` is `None`
+    unless one is added. A COI cell that is not a date (`N/A` for software and office suppliers)
+    gives `coi_expiration = None` with the text in `coi_note`, so a rule can tell "not
+    applicable" from "missing". `bank_last4` is a 4-digit string, so the leading zero in
+    `0918` cannot be lost. `lien_waiver_required` is `None` if the cell is blank, and a rule
+    must then hold, not assume.
+
+25. **Change order execution is a separate flag.** `ChangeOrder.status` keeps the printed text
+    ("Pending, not executed"). `executed` is `True` only when the log clearly says executed,
+    and `None` when unclear.
+
+26. **Template columns are field names.** `BillLine` and `EntrataRow` fields are the template
+    headers in snake_case, in template order. A test reads the real template, so a template
+    change fails the tests and doesn't silently produce a wrong file. `openpyxl` was added
+    as a dependency for this test; Task 3 needs it anyway.
