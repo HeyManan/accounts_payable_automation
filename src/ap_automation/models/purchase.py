@@ -6,11 +6,18 @@ Task 7 (over-PO, change orders, monthly fee), Task 9 (cost code and cost type pe
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
-from pydantic import Field, PositiveInt
+from pydantic import Field, PositiveInt, model_validator
 
-from ap_automation.models.types import DataModel, Money, Percent, PurchaseDocType, Sha256
+from ap_automation.models.types import (
+    DataModel,
+    Money,
+    Number,
+    Percent,
+    PurchaseDocType,
+    Sha256,
+)
 
 
 class PurchaseDocLine(DataModel):
@@ -26,6 +33,10 @@ class PurchaseDocLine(DataModel):
     cost_code: str | None = None
     cost_type: str | None = None
     pricing: str | None = None  # as printed, e.g. "$38.40 per ton plus tax"
+    # Parsed from `pricing` when it states a rate (Task 4): "$38.40 per ton" -> 38.40, "ton".
+    # Used to suggest a likely PO for an invoice without a PO reference.
+    unit_rate: Number | None = None
+    unit: str | None = None
     amount: Money | None = None
 
 
@@ -75,5 +86,67 @@ class PurchaseDoc(DataModel):
     monthly_fee: Money | None = None
     term_start: date | None = None
     term_end: date | None = None
+    # Subcontracts (Task 4): whether the contract itself requires a lien waiver with each
+    # application (Article 5.3), and that clause as printed (it names the waiver type,
+    # e.g. "conditional ... for the current payment amount"). None = not stated.
+    lien_waiver_required: bool | None = None
+    lien_waiver_clause: str | None = None
     source_file: str
     source_sha256: Sha256
+
+
+class PurchaseDocIndexEntry(DataModel):
+    """One contracts-folder file in the PO index (Task 4).
+
+    `source_file` is the file name inside the contracts folder. An inactive entry is kept
+    for explanation only (its file was removed or no longer validates) and is never matched.
+    """
+
+    source_file: str
+    source_sha256: Sha256
+    indexed_at: datetime
+    active: bool
+    deactivated_at: datetime | None = None
+    inactive_reason: str | None = None
+    doc: PurchaseDoc
+
+    @model_validator(mode="after")
+    def _consistent(self) -> PurchaseDocIndexEntry:
+        if (self.doc.source_file, self.doc.source_sha256) != (
+            self.source_file,
+            self.source_sha256,
+        ):
+            raise ValueError("source_file / source_sha256 differ from the document's")
+        if self.active and (self.deactivated_at or self.inactive_reason):
+            raise ValueError("an active entry has no deactivated_at or inactive_reason")
+        if not self.active and not (self.deactivated_at and self.inactive_reason):
+            raise ValueError("an inactive entry needs deactivated_at and inactive_reason")
+        return self
+
+
+class PurchaseDocIndex(DataModel):
+    """The saved PO index: every purchase document file seen, keyed by file name.
+
+    `parser_fingerprint` identifies the parser version and template layout that produced
+    the entries; when it changes, every file is parsed again.
+    """
+
+    parser_fingerprint: Sha256
+    updated_at: datetime
+    entries: dict[str, PurchaseDocIndexEntry] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _keys_and_unique_active(self) -> PurchaseDocIndex:
+        seen: dict[str, str] = {}
+        for key, entry in self.entries.items():
+            if key != entry.source_file:
+                raise ValueError(f"entry key {key!r} differs from its source_file")
+            if not entry.active:
+                continue
+            doc_no = entry.doc.doc_no.strip().casefold()
+            if doc_no in seen:
+                raise ValueError(
+                    f"{entry.doc.doc_no} is active in both {seen[doc_no]} and {key}"
+                )
+            seen[doc_no] = key
+        return self

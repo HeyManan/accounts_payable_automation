@@ -5,7 +5,7 @@
 | Model             | Filled by                  | Module      |
 |-------------------|----------------------------|-------------|
 | Entity ... ReferenceData | Task 3 reference loader | reference |
-| PurchaseDoc       | Task 4 PO index            | purchase    |
+| PurchaseDoc, PurchaseDocIndex | Task 4 PO index | purchase    |
 | ExtractedInvoice  | Task 5 LLM extraction      | extraction  |
 | MatchResult       | Task 6 matching            | results     |
 | CheckResult       | Task 7 rules, Task 8 dedupe| results     |
@@ -21,7 +21,13 @@ from ap_automation.models.extraction import (
     ExtractedPayAppLine,
     ExtractedVendor,
 )
-from ap_automation.models.purchase import ChangeOrder, PurchaseDoc, PurchaseDocLine
+from ap_automation.models.purchase import (
+    ChangeOrder,
+    PurchaseDoc,
+    PurchaseDocIndex,
+    PurchaseDocIndexEntry,
+    PurchaseDocLine,
+)
 from ap_automation.models.reference import (
     AllocationShare,
     CostCode,
@@ -103,6 +109,8 @@ __all__ = [
     "Period",
     "Project",
     "PurchaseDoc",
+    "PurchaseDocIndex",
+    "PurchaseDocIndexEntry",
     "PurchaseDocLine",
     "PurchaseDocType",
     "ReferenceData",
