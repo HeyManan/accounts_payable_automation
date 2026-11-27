@@ -135,6 +135,86 @@ inputs:
   contracts_dir: ground_truth/Purchase_Orders_and_Subcontracts   # POs, subcontracts, service agreements
   contract_glob: "*.pdf"
 
+  # Files in an input folder whose name starts with one of these are skipped
+  # (Office lock files "~$...", hidden and macOS "._" files).
+  ignore_file_prefixes: ["~$", "."]
+
+  # Names are compared ignoring case, punctuation and extra spaces, with these treated as
+  # the same word (e.g. "Sterling Grounds & Pest" = "Sterling Grounds and Pest").
+  name_equivalents:
+    "&": and
+
+  # How Hillpointe's purchase document templates are printed (Task 4 PO index).
+  # A field is a line starting with its label in the label font. Table columns are found
+  # by the x position of their header text. Labels match ignoring case and extra spaces.
+  contract_layout:
+    date_formats: ["%m/%d/%Y", "%Y-%m-%d"]   # tried in order
+    line_tolerance: 2.0          # points: words whose tops are this close are one line
+    label_font_marker: Bold      # part of the font name of field labels
+    note_font_marker: Oblique    # part of the font name of a note printed under a table row
+    unit_rate_separators: [per, /]   # pricing "$38.40 per ton" -> rate 38.40, unit ton
+    purchase_order:
+      title: PURCHASE ORDER
+      fields:
+        doc_no: PO Number
+        doc_date: PO Date
+        vendor: Vendor             # "Name (V1004)"
+        project: Project           # "2410315 Pointe Grand Columbia"
+        description: Description
+        status: Status
+      lines:
+        columns:
+          line_no: Ln
+          description: Description
+          cost_code: Cost Code
+          cost_type: Cost Type
+          pricing: Pricing
+          amount: PO Amount
+        total_label: PO Total      # ends the line table; carries the PO total
+      project_in_doc_no: '^PO(?P<project>\d+)-'   # null = the number embeds no project
+    subcontract:
+      title: SUBCONTRACT EXCERPT
+      fields:
+        doc_no: Subcontract No.
+        doc_date: Effective Date
+        vendor: Subcontractor
+        project: Project
+        description: Scope
+        cost_code_type: Cost Code / Type   # "03300 / S"
+        original_contract: Original Contract
+      cost_code_type_separator: /
+      retainage_clause: "5.2"            # Article 5: "retainage of ten percent (10%)"
+      retainage_keyword: withhold retainage   # case ignored
+      lien_waiver_clause: "5.3"          # Article 5.3: "... accompanied by a conditional lien waiver"
+      lien_waiver_keyword: lien waiver
+      change_orders:
+        columns:
+          co_id: CO
+          description: Description
+          status: Status
+          co_date: Date
+          amount: Amount
+        empty_text: No change orders to date.
+        revised_label: Revised contract (executed COs only)   # ends the log; carries the revised contract
+        executed_statuses: [Executed]    # status equal to one of these: executed
+        not_executed_markers: [pending, not executed, proposed, rejected, void]  # status containing one: not executed
+      project_in_doc_no: '^SC(?P<project>\d+)-'
+    service_agreement:
+      title: SERVICE AGREEMENT
+      fields:
+        doc_no: Agreement No.
+        owner: Owner
+        project: Property
+        vendor: Vendor
+        term: Term                 # "01/01/2026 to 12/31/2026"
+        description: Scope         # may list fee components: "Grounds maintenance ($3,150) and ..."
+        monthly_fee: Monthly Fee
+      term_separator: to
+      # Words joining fee components in the scope ("... ($3,150) and ..."). Punctuation
+      # around a component is always removed.
+      component_joiners: [and]
+      project_in_doc_no: null
+
   # Invoice inboxes, processed in this order. Name -> folder.
   # The CLI's --inbox replaces this list for one run.
   invoice_batches:
@@ -147,6 +227,7 @@ outputs:
   state_dir: state            # persistent record of what has been entered
   ledger_file: ledger.json    # inside state_dir
   reference_dir: reference    # derived reference data (e.g. PO index)
+  po_index_file: po_index.json   # inside reference_dir; rebuilt from contracts_dir on every run
   cache_dir: cache            # LLM extraction cache
 
 llm:
