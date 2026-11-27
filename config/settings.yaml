@@ -1,0 +1,72 @@
+# settings.yaml: locations and environment.
+# Business policy values live in rules.yaml, not here.
+#
+# Relative paths below resolve against project_root.
+# project_root itself is relative to the folder this file is in (or absolute).
+
+project_root: ..
+env_file: .env            # secrets (ANTHROPIC_API_KEY); never committed
+
+inputs:
+  brief: ground_truth/READ_ME_FIRST/Candidate_Brief.docx
+  policy: ground_truth/AP_Policy/AP_Coding_Rules_and_Approval_Matrix.docx
+
+  master_data:
+    path: ground_truth/Reference_Data/Hillpointe_Master_Data.xlsx
+    sheets:
+      readme: README
+      entities: Entities
+      projects: Projects
+      departments: Departments
+      gl_intacct: GL_Intacct
+      gl_entrata: GL_Entrata
+      cost_codes: Cost_Codes
+      cost_types: Cost_Types
+      vendors: Vendors
+      allocation: Allocation_Table
+      periods: Periods
+
+  history:
+    path: ground_truth/ERP_History/Previously_Entered_Bills.xlsx
+    sheets:
+      bill_history: Bill_History
+
+  import_template:
+    path: ground_truth/ERP_Import_Template/AP_Bill_Import_Template.xlsx
+    sheets:
+      field_guide: Field_Guide
+      intacct_import: Import_Template
+      example_completed: Example_Completed
+      entrata_handoff: Entrata_Handoff
+
+  contracts_dir: ground_truth/Purchase_Orders_and_Subcontracts   # POs, subcontracts, service agreements
+  contract_glob: "*.pdf"
+
+  # Invoice inboxes, processed in this order. Name -> folder.
+  # The CLI's --inbox replaces this list for one run.
+  invoice_batches:
+    batch_01: input_batches/Invoice_Batch_01
+    batch_02_rerun: input_batches/Invoice_Batch_02_Rerun
+  invoice_glob: "*.pdf"
+
+outputs:
+  runs_dir: runs              # one subfolder per run: import file, handoff, exception log, execution log
+  state_dir: state            # persistent record of what has been entered
+  ledger_file: ledger.json    # inside state_dir
+  reference_dir: reference    # derived reference data (e.g. PO index)
+  cache_dir: cache            # LLM extraction cache
+
+llm:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_tokens: 16000
+  # The task asked for temperature 0, but the Claude API rejects sampling parameters
+  # on current models (400 on claude-opus-5-5). null = do not send it.
+  # Repeatability comes from the strict JSON schema and the extraction cache instead.
+  temperature: null
+  effort: medium              # output_config.effort; set explicitly (model default is medium)
+  api_key_env: ANTHROPIC_API_KEY
+
+logging:
+  execution_log_file: execution_log.jsonl   # written inside each run folder
+  level: INFO
