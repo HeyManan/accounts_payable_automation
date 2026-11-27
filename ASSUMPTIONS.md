@@ -137,3 +137,18 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     headers in snake_case, in template order. A test reads the real template, so a template
     change fails the tests and doesn't silently produce a wrong file. `openpyxl` was added
     as a dependency for this test; Task 3 needs it anyway.
+
+27. **BANKCHG compares only what the vendor master has.** ยง8 holds a document whose remit
+    address, bank account, phone or email differs from the vendor master. The Vendors tab has
+    no email column, so the check (Task 7) compares only remit address, phone and bank last 4,
+    plus any explicit request to change payment instructions. An email printed on an invoice
+    is not by itself a payment-detail change, because there is nothing on file to compare it
+    to. Example: Gulfline APINBOX_0003 prints `ar@gulflineconcrete.example` and must not be
+    held for that. `ExtractedVendor.email` is still extracted, so the check can use it if an
+    email column is added to the master. Sterling APINBOX_0006 is still held: its remit
+    address, phone and bank last 4 all differ, and it asks to update payment instructions.
+
+28. **An ENTERED decision may carry INFO checks.** INFO notes something in the exception log
+    without stopping entry (e.g. a bill-to correction, #8). `Decision` rejects only failed
+    HOLD checks on an ENTERED document. A test covers Copperline APINBOX_0014, addressed to
+    Hillpointe, LLC and entered to HPC per PO241088-031.

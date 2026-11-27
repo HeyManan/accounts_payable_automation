@@ -93,3 +93,11 @@ on real examples, float rejection, JSON round trip, a clean JSON Schema, None de
   `Ledger`, which the prompt didn't list but later tasks will need.
 - `ChangeOrder` date is `co_date` (not `date`, which would shadow the type).
 - Added `openpyxl` to dependencies for the template-header test (#26).
+
+**Follow-up (reviewer feedback).**
+- ASSUMPTIONS #27: the vendor master has no email column, so BANKCHG compares only remit
+  address, phone and bank last 4 (plus explicit payment-instruction requests). A printed email
+  alone is not a change (Gulfline 0003 must not be held).
+- Confirmed that an ENTERED `Decision` may carry INFO checks (the validator rejects only failed
+  HOLD checks) and added a test for it: Copperline 0014, entered to HPC with a bill-to INFO
+  note (ASSUMPTIONS #28).
