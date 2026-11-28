@@ -348,7 +348,8 @@ def test_manifest_hashes(demo, run1) -> None:
     assert m.config.prompt_hash == load_prompt(config.settings.llm).sha256
     assert m.model == config.settings.llm.model
     inbox = batch(config, "batch_01")
-    assert m.inbox == str(inbox)
+    # Relative to the project root, never an absolute machine path.
+    assert m.inbox == inbox.relative_to(config.settings.project_root).as_posix()
     assert [(i.file, i.sha256) for i in m.inputs] == [
         (p.name, file_sha256(p)) for p in sorted(inbox.glob("*.pdf"))]
     assert m.code_version.package_version is not None

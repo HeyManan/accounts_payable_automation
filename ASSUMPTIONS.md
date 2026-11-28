@@ -1215,3 +1215,16 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      stay git-ignored. The evidence folders are copies of real runs, made on a clean tree
      (`git_dirty: false` in each manifest). Their manifests and logs contain this
      machine's absolute paths, as any run's do.
+
+147. **Outputs name paths relative to the project root.** Manifests, execution logs and
+     reports never contain an absolute machine path, so the evidence can be shared as is.
+     The manifest's `inbox`, `config.settings_file` / `rules_file` and `ledger.path` are
+     relative to `project_root` (`input_batches/Invoice_Batch_01`, `state/ledger.json`).
+     The execution logger is given the project root. It writes every `Path` relative to it,
+     and in text (error messages, tracebacks) it removes the project root, the code's
+     folder and Python's folders, and writes the home folder as `~`. A folder outside the
+     project, such as an inbox elsewhere, is written with `..` steps from the root. Only
+     on Windows, with a different drive, is just the name kept. The terminal output of the
+     commands still shows full paths, to make them easy to open. `tests/test_relative_paths.py`
+     fails if a manifest, log or CSV of the evidence, a normal run, a run of unreadable
+     files or a stopped run contains an absolute path.

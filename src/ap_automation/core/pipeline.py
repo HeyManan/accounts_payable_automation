@@ -59,7 +59,7 @@ from ap_automation.core.outputs import write_outputs
 from ap_automation.core.po_index import file_sha256, sync_po_index
 from ap_automation.core.reference import load_reference
 from ap_automation.core.rules import hold, run_checks, summarize
-from ap_automation.log import ExecutionLogger
+from ap_automation.log import ExecutionLogger, relative_path, relativize
 from ap_automation.models import (
     CheckResult,
     Decision,
@@ -223,14 +223,15 @@ def code_version(root: Path) -> CodeVersion:
 
 
 def config_hashes(files: ConfigFiles, prompt: Prompt | None, config: Config) -> ConfigHashes:
-    llm = config.settings.llm
+    llm, root = config.settings.llm, config.settings.project_root
     prompts = {}
     for path in (llm.prompt_file, llm.retry_prompt_file):
         if path.is_file():
             prompts[path.name] = file_sha256(path)
     return ConfigHashes(
-        settings_file=str(files.settings), settings_sha256=file_sha256(files.settings),
-        rules_file=str(files.rules), rules_sha256=file_sha256(files.rules),
+        settings_file=relative_path(files.settings, root),
+        settings_sha256=file_sha256(files.settings),
+        rules_file=relative_path(files.rules, root), rules_sha256=file_sha256(files.rules),
         prompt_hash=prompt.sha256 if prompt else None, prompt_files=prompts)
 
 
@@ -501,9 +502,12 @@ class RunResult:
 def _manifest(state: _RunState, config: Config, status: RunStatus, error: str | None,
               finished: datetime) -> Manifest:
     settings = config.settings
+    root = settings.project_root
     return Manifest(
-        run_id=state.run_id, label=state.label, status=status, error=error,
-        started_at=state.started_at, finished_at=finished, inbox=str(state.inbox),
+        run_id=state.run_id, label=state.label, status=status,
+        error=relativize(error, root) if error is not None else None,
+        started_at=state.started_at, finished_at=finished,
+        inbox=relative_path(state.inbox, root),
         offline=state.offline, inputs=state.inputs, skipped_files=state.skipped,
         config=config_hashes(state.files, state.prompt, config),
         model=settings.llm.model, input_mode=settings.llm.input_mode,
@@ -513,7 +517,7 @@ def _manifest(state: _RunState, config: Config, status: RunStatus, error: str | 
         counts=run_counts(state.decisions, config.rules),
         llm=llm_usage(state.extractions),
         ledger=LedgerSummary(
-            path=str(settings.ledger_path), records_before=state.ledger_before,
+            path=relative_path(settings.ledger_path, root), records_before=state.ledger_before,
             records_added=len(state.ledger_added),
             entered_added=sum(1 for r in state.ledger_added if r.status == ENTERED),
             held_added=sum(1 for r in state.ledger_added if r.status == HELD)),
@@ -601,7 +605,8 @@ def run_pipeline(
     except FileExistsError as exc:
         raise RunStopped(f"run folder {run_dir} already exists; it is never reused. Wait a "
                          f"moment or use another --label") from exc
-    logger = ExecutionLogger(run_dir / settings.logging.execution_log_file, run_id)
+    logger = ExecutionLogger(run_dir / settings.logging.execution_log_file, run_id,
+                             root=settings.project_root)
     state = _RunState(run_id=run_id, label=label, run_dir=run_dir, inbox=inbox,
                       offline=offline, started_at=started, files=files)
 
