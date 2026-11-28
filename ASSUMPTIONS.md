@@ -3,6 +3,24 @@
 Interpretation choices made where the policy, brief or data left room. "Policy ยงN" refers to
 `AP_Coding_Rules_and_Approval_Matrix.docx`. Each entry names the task that added it.
 
+## Read this first
+
+The decisions that change results on the invoices. Each points to its numbered entry below.
+
+- **#1** "Exceeds" means strictly greater: exactly $500.00 over a PO, or exactly $100,000 gross, does not trigger.
+- **#2** The VP Construction threshold is tested on gross work before retainage (pay applications), else the total with tax.
+- **#8, #83** A bill addressed to the wrong Hillpointe entity is entered to the right one with an INFO row, only when a PO, subcontract or service agreement identifies the project. Otherwise it is held OTHER.
+- **#27** BANKCHG compares remit address, phone and bank last 4 only. An email on the invoice is never compared, because the vendor master has no email column.
+- **#43** A bill dated in a Future period is held OTHER by default (`periods.future_dated_action: hold`), not posted to the open period.
+- **#80, #81** Without a PO, the vendor's other POs and bill history, or else the bill-to, decide NOPO or OTHER (routing only). If neither tells the category, it is OTHER (0004).
+- **#84** The COI is checked on every bill (`coi.applies_to: all`). The lien waiver is checked on pay applications only.
+- **#99** Same vendor and same digits in the invoice number, but a different amount: held OTHER "possible duplicate", not DUP.
+- **#103** A revision of an entered invoice is DUP for the AP Manager. A revision of a held or unseen invoice is checked as a new document.
+- **#113** Shared software (LedgerLoop): the subscription is split per the Allocation_Table, one-time services go 100% to HCM 65010.
+- **#115** The Entrata post month follows the Sage Intacct periods, because the master data has no Entrata periods.
+- **#143, #144** A scanned PDF is read but held OTHER for a person to compare. A non-PDF, empty, damaged or password-protected file is held OTHER, not skipped.
+- **#149** Documents are processed in file-name order, so in-run PO balances (0001's OVERPO amount) depend on it. Which documents are held does not.
+
 ## Configuration (Task 1)
 
 1. **"Exceeds" means strictly greater than.** Approval thresholds (ยง13: "exceeds $100,000",
@@ -250,7 +268,7 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
 42. **Allocation % may be text.** "40%" is read as 0.40. A number is read as the fraction
     Excel stores (0.4).
 
-43. **Bills dated in a Future period are held by default (decided in Task 3, built in Task 9).**
+43. **Bills dated in a Future period are held by default (decided in Task 3, built in Tasks 7 and 9).**
     The loader itself only gives `period_status(date)` and `first_day_of_open_period()`
     (09/30/2026 is Closed; the open period starts 10/01/2026). Choosing GL_POSTING_DATE is
     coding (Task 9). It follows `rules.yaml periods.future_dated_action`:
@@ -734,7 +752,7 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
       looks the printed `original_invoice_ref` up among all of the vendor's earlier bills
       (history, ledger, run), comparing letters and digits only, case ignored. Not found is
       INFO "original invoice not found"; the credit is still entered, and ยง13 routes credits
-      to AP Manager review anyway. Task 8's duplicate key may replace this comparison.
+      to AP Manager review anyway.
 
 93. **Documents that are not bills get two checks only.** A document of type `other` (e.g.
     a standalone lien waiver) gets the extraction and document type checks, held OTHER
@@ -1130,6 +1148,30 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      ledger is renamed, never deleted. The PO index (`reference/`) is not reset either: it
      is derived data and is synced at the start of every run anyway.
 
+149. **Documents are processed in file-name order, and each entered document counts for the
+     ones after it (recorded in Task 13; built in Task 11).** `inbox_files` sorts the inbox
+     by file name, and the pipeline decides one document at a time in that order. Each
+     decided document joins the in-run list at once (#132). An entered bill then counts in
+     the PO balance (#87), the duplicate check and the credit lookup (#92) of every later
+     document in the same run, but not of earlier ones. On the sample batches this shows in
+     one place. In run 1, 0001 (Pinecrest, PO2410315-008) is checked before the 0011
+     credit memo (โ’$2,160.00 on the same PO), so it is over the PO by $3,552.07. On the
+     rerun the credit is in the ledger, and 0001 is over by $1,392.07. Both amounts are
+     above the $500.00 tolerance, so 0001 is held OVERPO both times.
+     File-name order was chosen because it is deterministic and reproducible. The same
+     inbox gives the same order on any machine and file system (the folder listing order
+     is not guaranteed), so a rerun and the evidence replay give the same results, and a
+     reviewer can see the order. File times change when files are copied. Invoice date
+     would need the extraction first, and it would still need a tie-break. The policy does
+     not specify an order.
+     On these batches, another order changes only these in-run balances, never which
+     documents are held. Replaying the three evidence runs with each inbox in reverse
+     order moved only 0001's run 1 balance (to $1,392.07); every document's status and
+     exception codes were the same. This is a measured fact about these batches, not a
+     guarantee. An order change can change a result when an in-run bill decides a rule:
+     for example, a credit that brings an invoice back within the tolerance, or two copies
+     of one invoice in one inbox (the first is entered, the second is DUP).
+
 ## Submission and live-session readiness (Task 12)
 
 142. **The hardcoded-values test checks only values that matter.** `tests/test_hardcoded_values.py`
@@ -1213,8 +1255,12 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      `tests/test_evidence.py` then fails, and the fixtures, cache and evidence must be
      regenerated together (README, For developers). `runs/`, `state/` and `reference/`
      stay git-ignored. The evidence folders are copies of real runs, made on a clean tree
-     (`git_dirty: false` in each manifest). Their manifests and logs contain this
-     machine's absolute paths, as any run's do.
+     (`git_dirty: false` in each manifest). They were regenerated after #147, at the
+     commit that made output paths relative (each manifest's `git_commit`), so they name
+     only paths relative to the project root. Their CSVs are identical to the earlier
+     evidence apart from run IDs. No code or config that affects a run has changed since:
+     `tests/test_evidence.py` replays the three runs from `cache/` and matches all 12 CSVs,
+     and `tests/test_relative_paths.py` finds no absolute path in them.
 
 147. **Outputs name paths relative to the project root.** Manifests, execution logs and
      reports never contain an absolute machine path, so the evidence can be shared as is.
