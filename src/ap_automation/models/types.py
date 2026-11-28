@@ -54,9 +54,32 @@ Confidence = Literal["high", "medium", "low"]
 # How the vendor on a document was identified in the vendor master.
 #   exact_name       printed name equals the master name
 #   normalized_name  equal after normalizing case, punctuation, "&"/"and", suffixes
+#   fuzzy            closest active vendor by fuzzy score, above the threshold and clearly
+#                    ahead of the next one (settings.yaml matching.vendor_name)
 #   purchase_doc     vendor ID taken from the referenced PO / subcontract / agreement
 #   none             not identified
-VendorMatchMethod = Literal["exact_name", "normalized_name", "purchase_doc", "none"]
+VendorMatchMethod = Literal["exact_name", "normalized_name", "fuzzy", "purchase_doc", "none"]
+
+# What matching (Task 6) found wrong or could not determine. Matching only reports these;
+# the rules (Task 7) turn them into exception codes, holds and routes.
+MatchIssueKind = Literal[
+    "no_reference",                # the document prints no PO / subcontract / order reference
+    "reference_not_found",         # a purchase document number that is not in the PO index
+    "reference_inactive",          # in the PO index but inactive (removed, invalid, unparseable)
+    "reference_ambiguous",         # more than one purchase document number in the reference
+    "reference_not_purchase_doc",  # a reference that is no indexed document, where one is needed
+    "vendor_not_found",            # no active vendor matches the printed name
+    "vendor_ambiguous",            # two or more active vendors match about equally well
+    "vendor_inactive",             # the name matches only an inactive vendor (e.g. merged V1092)
+    "vendor_mismatch",             # the name clearly matches a different vendor than the PO's
+    "vendor_unconfirmed",          # the name does not match the PO's vendor (nor clearly another)
+    "project_unconfirmed",         # category / project cannot be determined
+    "project_system_conflict",     # Projects tab AP System disagrees with the project status
+    "bill_to_missing",             # no bill-to name was read
+    "bill_to_invalid",             # the bill-to is not a Hillpointe legal entity
+    "line_unmapped",               # an invoice line cannot be tied to one purchase document line
+    "change_order_not_in_log",     # a line bills a change order the subcontract log does not have
+]
 
 
 # ---------------------------------------------------------------------------

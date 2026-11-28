@@ -64,6 +64,9 @@ def test_fixtures_match_the_pdfs_and_pass_the_checks(config: Config) -> None:
         assert result.source_file == result.invoice.source_file == path.name
         assert result.source_sha256 == result.invoice.source_sha256 == file_sha256(path)
         assert result.model == config.settings.llm.model
+        # Answered by the configured model itself, never by a refusal fallback, so the
+        # fixtures stay valid with llm.fallbacks off (it is not part of the cache key).
+        assert result.served_model == config.settings.llm.model, path.name
         # Regenerate the fixtures (ap-extract) when the prompt changes.
         assert result.prompt_hash == prompt_hash, f"{path.name} was made with another prompt"
         assert result.issues == []

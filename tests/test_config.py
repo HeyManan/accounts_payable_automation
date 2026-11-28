@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import copy
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -336,6 +337,7 @@ def test_invalid_input_mode_is_rejected(tmp_path: Path) -> None:
 
 def test_fallbacks_need_the_beta(tmp_path: Path) -> None:
     data = _raw(SETTINGS)
+    data["llm"]["fallbacks"] = "default"
     data["llm"]["fallback_beta"] = None
     with pytest.raises(ConfigError, match="fallback_beta is required"):
         load_config(_write_settings(tmp_path, data), RULES)
@@ -528,3 +530,57 @@ def test_src_has_no_hardcoded_names_from_settings() -> None:
         for hit in find_hardcoded(py.read_text(encoding="utf-8"), tokens):
             hits.append(f"{py.relative_to(REPO_ROOT)} {hit}")
     assert hits == [], "hardcoded values found; read them from config instead:\n" + "\n".join(hits)
+
+
+# ---------------------------------------------------------------------------
+# Task 6: matching settings and category flags
+# ---------------------------------------------------------------------------
+
+
+def test_matching_settings_load() -> None:
+    config = load_config(SETTINGS, RULES)
+    m = config.settings.matching
+    assert m.reference.purchase_doc_patterns and m.vendor_name.threshold > 0
+    cats = config.rules.categories
+    assert (cats.construction.requires_purchase_doc, cats.corporate.requires_purchase_doc) == (
+        True, False)
+    assert cats.corporate.vendor_fields == ["owner_dept", "default_gl"]
+
+
+@pytest.mark.parametrize("key, value, message", [
+    ("matching.reference.purchase_doc_patterns", [r"PO\d+"], "named group (?P<doc_no>"),
+    ("matching.reference.number_pattern", "([", "invalid regular expression"),
+    ("matching.change_order_pattern", r"CO\d+", "named group (?P<number>"),
+    ("matching.vendor_name.threshold", 101, "less than or equal to 100"),
+    ("matching.invoice_lines.stopwords", None, "valid list"),
+])
+def test_bad_matching_settings_are_rejected(
+    tmp_path: Path, key: str, value: Any, message: str
+) -> None:
+    data = _raw(SETTINGS)
+    _set(data, key, value)
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write_settings(tmp_path, data), RULES)
+    assert key in str(exc.value) and message in str(exc.value)
+
+
+@pytest.mark.parametrize("key, value, message", [
+    ("categories.corporate.vendor_fields", ["owner_department"], "not vendor fields"),
+    ("categories.corporate.vendor_fields", None, "corporate.vendor_fields is required"),
+    ("categories.corporate.vendor_fields", [], "at least 1 item"),
+    ("categories.construction.vendor_fields", ["owner_dept"], "construction.vendor_fields must be null"),
+])
+def test_bad_category_vendor_fields_are_rejected(
+    tmp_path: Path, key: str, value: Any, message: str
+) -> None:
+    data = _raw(RULES)
+    _set(data, key, value)
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+
+
+def test_requires_purchase_doc_is_required(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    _delete(data, "categories.stabilized.requires_purchase_doc")
+    with pytest.raises(ConfigError, match="categories.stabilized.requires_purchase_doc"):
+        load_config(SETTINGS, _write_rules(tmp_path, data))

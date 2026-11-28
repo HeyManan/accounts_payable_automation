@@ -222,6 +222,57 @@ inputs:
     batch_02_rerun: input_batches/Invoice_Batch_02_Rerun
   invoice_glob: "*.pdf"
 
+# Matching an extracted invoice to the vendor master, the PO index and the master data
+# (Task 6). These are reading tolerances, not AP policy (that is rules.yaml). Regexes are
+# matched with case ignored. Scores are 0-100.
+matching:
+  reference:
+    # Purchase document numbers in the printed reference, looked up in the PO index.
+    # Named group doc_no; spaces inside it are removed ("PO 2410315-008" -> PO2410315-008).
+    purchase_doc_patterns:
+      - '\b(?P<doc_no>PO\s*\d+\s*-\s*\d+)\b'
+      - '\b(?P<doc_no>SC\s*\d+\s*-\s*\d+)\b'
+      - '\b(?P<doc_no>SA\s*-\s*[A-Z]+\s*-\s*\d+)\b'
+    # A reference with no purchase document number is kept as its first word containing a
+    # digit ("Order Form OF-2024-0332" -> OF-2024-0332); the whole text if there is none.
+    number_pattern: '(?<![\w-])(?P<doc_no>(?=[\w-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*)(?![\w-])'
+  # Words dropped from the end of a name before comparing (after inputs.name_equivalents),
+  # for vendor names and Hillpointe entity names: "Hillpointe, LLC" == "Hillpointe".
+  legal_suffixes: [llc, l l c, inc, incorporated, co, company, corp, corporation, ltd, limited, lp, llp, pllc, plc]
+  # Bill-to: "Pointe Grand Simpsonville c/o Hillpointe Property Management, LLC" names two
+  # parties. The bill-to is valid if either is a Hillpointe legal entity (Entities tab).
+  # The text is also split at these markers when the whole line was read as the name.
+  care_of_markers: [c/o, care of]
+  vendor_name:
+    # rapidfuzz token_sort_ratio between normalized names. A vendor is matched when its
+    # score is at least threshold and at least margin ahead of the next vendor.
+    threshold: 90
+    margin: 5
+  invoice_lines:
+    # Invoice line -> PO line / fee component on a document with several lines. Each
+    # content word counts by how well it tells the document's lines apart (a word on
+    # every line counts 0). Score = share of the invoice line's weighted words found on
+    # that line. Mapped when the best score is at least threshold and at least margin
+    # ahead of the next line; otherwise the line is unmapped (never guessed).
+    threshold: 60
+    margin: 30
+    word_similarity: 85        # rapidfuzz ratio for two words to count as the same ("lift" / "lifts")
+    min_word_length: 2         # shorter words, and words with digits (dates, unit numbers), are ignored
+    stopwords: [a, an, and, the, of, for, to, with, incl, including, per, plus, by, "on", in, at, or]   # quote "on": YAML reads it as true
+  # A change order named on a pay application line ("Change Order 2: ...") or in the
+  # subcontract's log ("CO2"). Named group number; compared as a number.
+  change_order_pattern: '\b(?:change\s*order|c\.?\s*o\.?)\s*(?:no\.?|number|#)?\s*(?P<number>\d+)\b'
+  likely_purchase_doc:
+    # Only when there is no usable reference: the vendor's active purchase documents are
+    # scored and the best is suggested for the exception log (never used for coding).
+    weights:
+      unit_rate: 3             # an invoice line rate equals a PO line's parsed unit rate (same unit)
+      project_text: 2          # ship-to / bill-to address names the PO's project (name or ID)
+      cost_code_fit: 1         # an invoice line fits a PO line's description or its cost code's
+    description_threshold: 90  # rapidfuzz token_set_ratio for cost_code_fit
+    min_score: 2               # suggested only with at least this score ...
+    margin: 2                  # ... and at least this far ahead of the next candidate
+
 outputs:
   runs_dir: runs              # one subfolder per run: import file, handoff, exception log, execution log
   state_dir: state            # persistent record of what has been entered
@@ -248,8 +299,9 @@ llm:
   api_max_retries: 3          # SDK retries with exponential backoff (429, 5xx, connection errors)
   schema_retries: 1           # re-ask this many times, with the validation error, if the answer is invalid
   # Server-side refusal fallback: if the model declines, the API reruns the request on a
-  # fallback model in the same call (the served model is logged). null = off.
-  fallbacks: default
+  # fallback model in the same call (the served model is logged). null = off: every
+  # extraction is answered by `model` only, and a refusal is an llm_error (the document is held).
+  fallbacks: null
   fallback_beta: server-side-fallback-2026-07-01
   prompt_file: src/ap_automation/prompts/extract_invoice.md          # system prompt
   retry_prompt_file: src/ap_automation/prompts/extract_invoice_retry.md   # sent with the validation error

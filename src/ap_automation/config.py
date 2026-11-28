@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -32,6 +32,8 @@ from pydantic import (
     ValidationInfo,
     model_validator,
 )
+
+from ap_automation.models.reference import Vendor  # models never import config
 
 _ROOT_CONTEXT_KEY = "project_root"
 
@@ -306,6 +308,26 @@ def _project_pattern(value: str | None) -> str | None:
 ProjectPattern = Annotated[str | None, AfterValidator(_project_pattern)]
 
 
+def _group_pattern(group: str) -> Callable[[str], str]:
+    """Validator: a regular expression (case ignored) with the named group `group`."""
+
+    def check(value: str) -> str:
+        try:
+            pattern = re.compile(value, re.IGNORECASE)
+        except re.error as exc:
+            raise ValueError(f"invalid regular expression: {exc}") from exc
+        if group not in pattern.groupindex:
+            raise ValueError(f"pattern must have a named group (?P<{group}>...)")
+        return value
+
+    return check
+
+
+DocNoPattern = Annotated[str, AfterValidator(_group_pattern("doc_no"))]
+NumberPattern = Annotated[str, AfterValidator(_group_pattern("number"))]
+Score = Annotated[int, Field(ge=0, le=100)]
+
+
 class POFields(_StrictModel):
     doc_no: str
     doc_date: str
@@ -439,6 +461,50 @@ class Inputs(_StrictModel):
     invoice_glob: str
 
 
+class ReferenceMatching(_StrictModel):
+    purchase_doc_patterns: list[DocNoPattern] = Field(min_length=1)
+    number_pattern: DocNoPattern
+
+
+class FuzzyChoice(_StrictModel):
+    """Pick the best candidate when it scores at least `threshold` and `margin` more than
+    the next one (scores 0-100)."""
+
+    threshold: Score
+    margin: Score
+
+
+class InvoiceLineMatching(FuzzyChoice):
+    word_similarity: Score
+    min_word_length: PositiveInt
+    stopwords: list[str]
+
+
+class LikelyDocWeights(_StrictModel):
+    unit_rate: NonNegativeInt
+    project_text: NonNegativeInt
+    cost_code_fit: NonNegativeInt
+
+
+class LikelyPurchaseDoc(_StrictModel):
+    weights: LikelyDocWeights
+    description_threshold: Score
+    min_score: PositiveInt
+    margin: NonNegativeInt
+
+
+class MatchingSettings(_StrictModel):
+    """Task 6 matching tolerances and patterns (reading documents, not AP policy)."""
+
+    reference: ReferenceMatching
+    legal_suffixes: list[str]
+    care_of_markers: list[str] = Field(min_length=1)
+    vendor_name: FuzzyChoice
+    invoice_lines: InvoiceLineMatching
+    change_order_pattern: NumberPattern
+    likely_purchase_doc: LikelyPurchaseDoc
+
+
 class Outputs(_StrictModel):
     runs_dir: ProjectPath
     state_dir: ProjectPath
@@ -481,6 +547,7 @@ class Settings(_StrictModel):
     project_root: Path
     env_file: ProjectPath
     inputs: Inputs
+    matching: MatchingSettings
     outputs: Outputs
     llm: LLMSettings
     logging: LoggingSettings
@@ -499,11 +566,29 @@ class Settings(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
+def _vendor_field_names(value: list[str] | None) -> list[str] | None:
+    """Vendor model field names (the vendor fields that mark a corporate vendor)."""
+    if value is None:
+        return None
+    unknown = [name for name in value if name not in Vendor.model_fields]
+    if unknown:
+        raise ValueError(
+            f"not vendor fields: {unknown} (use names from {sorted(Vendor.model_fields)})"
+        )
+    return value
+
+
 class CategoryRule(_StrictModel):
     project_status: str | None
     system: str
     entity: str | None
     department: str | None
+    # Policy §6: an invoice in this category must bill against an indexed purchase document.
+    requires_purchase_doc: bool
+    # Vendors tab fields that, all filled, mark a vendor of this category (corporate only).
+    vendor_fields: Annotated[
+        Annotated[list[str], Field(min_length=1)] | None, AfterValidator(_vendor_field_names)
+    ]
 
 
 class Categories(_StrictModel):
@@ -523,6 +608,11 @@ class Categories(_StrictModel):
             raise ValueError("construction.department is required")
         if self.construction.project_status == self.stabilized.project_status:
             raise ValueError("construction and stabilized must use different project_status values")
+        if self.corporate.vendor_fields is None:
+            raise ValueError("corporate.vendor_fields is required (how a corporate vendor is known)")
+        for name in ("construction", "stabilized"):
+            if getattr(self, name).vendor_fields is not None:
+                raise ValueError(f"{name}.vendor_fields must be null (identified by project status)")
         return self
 
 
