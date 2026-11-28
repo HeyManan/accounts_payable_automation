@@ -1,7 +1,44 @@
 # AI Usage Log
 
-How AI was used to build this project, one entry per task.
-Tool: Claude Code (model: Claude Opus 5.5) in VS Code.
+How AI was used to build this project: the tools, the working method, and one entry per
+task (what was asked, what the AI did, what was corrected). The prompts themselves are in
+[docs/ai_prompts/](docs/ai_prompts/README.md).
+
+## How AI was used
+
+| Tool | Used for |
+|---|---|
+| **Claude Code** (model Claude Opus 5.5), in VS Code | Building: reading the source documents, writing the code, config, tests and docs, running the tests and the tool, committing on the task branch |
+| **A separate Claude chat** | Brainstorming the design and the task breakdown, and writing each task prompt before it was sent to Claude Code ([transcript](docs/ai_prompts/brainstorming.md)) |
+| **Claude Opus 5.5 through the API** | Inside the tool only: reading invoice PDFs into JSON (Task 5). It makes no decisions |
+
+**Working method.**
+
+- **Standing instructions.** [CLAUDE.md](CLAUDE.md) is loaded in every Claude Code session.
+  It holds the code rules (no hardcoded values, AI only for reading, never guess, money as
+  `Decimal`, `core/` free of printing, tests for every rule), the files to read at the
+  start of a session, and the commit rules. Each session started by reading CLAUDE.md,
+  README, ASSUMPTIONS and this log, then the code, so the work carried across independent
+  sessions.
+- **One branch per task.** `task-NN-name`, created from `main`, small commits with
+  Conventional Commit messages, merged only after review. Twelve tasks: config → models →
+  reference data → PO index → extraction → matching → rules → duplicates and ledger →
+  coding and approvals → outputs → pipeline → submission.
+- **Review and follow-up rounds.** After each task the result was reviewed: diffs, test
+  output, the generated files, and the decisions recorded in ASSUMPTIONS. Follow-up prompts
+  asked for changes before merging, for example re-keying exception codes by purpose
+  (Task 1), keeping a vendor's bad cell from stopping the whole load (Task 3), indexing
+  invalid POs as inactive instead of dropping them (Task 4), and needing the API key only
+  at a cache miss (Task 11). They are listed under "Follow-up" in each entry below.
+- **The AI asks before deciding policy.** Where the policy was silent, the AI either held
+  the document (OTHER) and recorded the assumption, or asked. The human decided, e.g. the
+  future-dated bill rule (Task 3) and the approval basis fields (Task 10). The AI also
+  pushed back where the prompt was wrong or unworkable, for example `temperature: 0`
+  rejected by the API (Task 1) and the strict schema rejected as too large (Task 5).
+- **Checking the AI's work.** The AI was asked to read the real documents before designing
+  each step, to run each step on the real data and read the output as an AP reviewer
+  would, and to show that the new tests can fail (by breaking the code temporarily).
+  Several entries below record where its first draft was wrong and how that was caught.
 
 ---
 
@@ -666,3 +703,73 @@ once on the project's state and cache.
   the extraction unit case. The first draft of the miss test left out 0003's fixture, but
   0019 has the same bytes and seeded the same cache entry, so the test used 0002 instead.
   #134 rewritten.
+
+## Task 12: Submission package and live-session readiness (2026-11-28)
+
+**Task.** Make the package complete and ready for the live session: narrow the
+hardcoded-values test, make the run robust to unseen files (scans, non-PDFs, empty,
+damaged and password-protected PDFs), commit the rerun evidence and the extraction cache,
+rehearse the likely rule changes with tests and a guide (`docs/RULE_CHANGES.md`), and write
+the final README, SUMMARY and this log ([prompt](docs/ai_prompts/task-12-submission.md)).
+
+**What the AI did.**
+- Re-read the brief and mapped each deliverable to a file (README, "Read next").
+- *Scanner.* Replaced the Task 1 literal scanner with `tests/test_hardcoded_values.py`,
+  which watches only folder and file names, sheet names, thresholds, dates and periods,
+  exception codes, GL accounts and entity and vendor IDs (from the config and the master
+  data). Before choosing to match exception codes as whole literals, it measured what a
+  whole-word rule would flag: "COI expired" in reasons and "held (OTHER)" in CLI help. It
+  added 13 planted-value cases (path, file, sheet, threshold as a string, a number and in a
+  message, code, GL, entity, vendor, date, period, `date()` call) and 13 allowed generic
+  strings. The "withhold retainage" workaround went back to `retainage`. The other two
+  workarounds were left, since moving them would not be simpler (ASSUMPTIONS #142).
+- *Robustness.* Extraction now checks each file before opening it, with reasons that say
+  what to do ("AP to ask the vendor for an unprotected copy"). A PDF with no text layer is
+  sent as a PDF and held with one `scanned` issue in place of the grounding checks, which
+  cannot run on an image. The pipeline treats every non-hidden inbox file as a document,
+  so a non-PDF is held, not silently skipped. Test inputs are generated in tmp_path
+  (`tests/bad_inputs.py`): an image-only scan rendered from a real invoice with
+  pypdfium2, and a hand-built PDF with a Standard security handler that needs a password.
+  `tests/test_robustness.py` runs a mixed inbox with a fake client, then again offline
+  (ASSUMPTIONS #143, #144).
+- *Rule changes.* `tests/test_rule_changes.py` applies each likely change to a temporary
+  rules.yaml or workbook copy and runs the real pipeline offline against a baseline. The
+  effects were probed with a script first and the tests written from what the runs
+  showed. The worked "new kind of rule", `vendor_type_limits` ("hold any bill over $X
+  from vendor type Y"), was built as a real optional check, off as committed, so that
+  request is a config edit in the live session (ASSUMPTIONS #145).
+- *Evidence.* Checked that the 19 cache files are exactly the current-key entries of the
+  20 invoices and equal to the fixtures, committed `cache/`, then ran the evidence sequence
+  on a clean tree, offline and with no API key. Their CSVs are identical to the Task 11
+  runs, so no change in this task moved a result. `tests/test_evidence.py` replays the
+  sequence from `cache/` and compares; it was checked to fail when one evidence amount is
+  changed by a cent.
+- *Docs.* New README for an AP team member, with the developer reference moved to
+  `docs/TECHNICAL.md`. Also `evidence/README.md`, `docs/RULE_CHANGES.md`, `SUMMARY.md`,
+  `docs/ai_prompts/`.
+
+**What was corrected or decided along the way.**
+- The first scanner draft read `_name` / `_file` keys everywhere, so column headers such as
+  "File Name" and "W9 on File" became watched paths. It was limited to the `outputs`,
+  `logging` and `inputs` path keys.
+- The first evidence pass recorded `git_dirty: true` in runs 2 and 3, because the ledger
+  snapshots were being copied into the (untracked) `evidence/` folder during the sequence.
+  It was rerun with the snapshots kept outside the repo until the end. All three manifests
+  now say `git_dirty: false`.
+- A first loop over the three runs used shell word splitting that zsh does not do, so only
+  the reset ran. The commands were rerun one by one.
+- The rule-change helper first used a relative sandbox path. `make_sandbox` resolves
+  outputs against the project root, so the probe wrote folders into the repo. They were
+  deleted and the helper now resolves the path.
+- Adding the new vendor with placeholder contact details gave BANKCHG on 0004. That is
+  correct behavior, so the rehearsal uses the invoice's own details, and
+  `docs/RULE_CHANGES.md` says every vendor field matters.
+- The robustness test first expected a "previously held" note on a rerun of an unreadable
+  file. The duplicate check needs an extraction to compare, so it reports "not checked".
+  The test now asserts the actual behavior. Adding a same-file note would change
+  `dedupe.py`, which is outside this task, so it is recorded in #144 as a possible
+  follow-up.
+- Noticed while writing the guide: several tests pin the committed policy (the
+  expected outcome of each invoice, the Policy §12 routes), so after a real rule change the
+  full `pytest` fails by design. `docs/RULE_CHANGES.md` says so and gives the procedure
+  (`ap-runs`, reset, rerun, diff).
