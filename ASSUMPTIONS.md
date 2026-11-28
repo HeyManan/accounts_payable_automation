@@ -1190,3 +1190,15 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      read"). Adding a same-file note for unread documents would be a change to `dedupe.py`,
      left for later. `ap-extract` still lists non-PDF files as skipped, since it only
      extracts.
+
+145. **`vendor_type_limits` is an optional control, not policy, and it is off (Task 12).** It
+     was built as the worked example of "a new kind of rule" in `docs/RULE_CHANGES.md`, so
+     that a likely live request ("hold any bill over $X from vendor type Y") is a
+     `rules.yaml` edit rather than new code. Each entry lists Vendors tab Vendor Type values
+     (case ignored), a threshold (strictly greater, #1) and an exception key, whose code and
+     route come from `exception_codes`. The amount compared is the bill total as printed
+     (tax included, net of retainage on a pay application). Credit memos are never held by
+     it. An identified vendor whose Vendor Type is blank is held OTHER while any limit is
+     set, because the limit cannot be checked (Policy ยง1). A document whose vendor is not
+     identified is "not checked" here, since matching already holds it. The committed list
+     is empty, so the results on the 20 invoices are the policy's alone.
