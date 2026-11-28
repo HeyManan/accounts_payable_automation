@@ -603,3 +603,154 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     ahead of the next. So a description fit alone is not enough, and a tie gives nothing.
     0012 gets PO241088-022 (4 against 1). The suggestion never sets the project, lines or
     coding (§6).
+
+## Rules (Task 7)
+
+79. **Existing exception keys are reused, and issue kinds map to them in config.** The task
+    proposed `missing_po`, `lien_waiver` and `insurance`. `rules.yaml exception_codes`
+    already names them `no_po`, `lien_waiver_missing` and `coi_expired`, so those are used
+    (CLAUDE.md: don't rename). Each matching issue kind is mapped to an exception in
+    `rules.yaml match_issue_exceptions`: `default` must list every `MatchIssueKind` (the
+    load fails otherwise), and `by_category` / `unknown_category` override it. Issues that
+    raise the same exception share one CheckResult, with their messages joined, so the
+    exception log has one reason per code.
+
+80. **A likely category picks the exception when matching has none (routing only).**
+    Matching sets the category only from a purchase document or a corporate vendor, so a
+    document without a PO always has `category: None`. Yet NOPO goes to the Project Manager,
+    and stabilized communities have a Community Manager instead. The likely category is
+    the first of these that gives exactly one category:
+    1. The vendor's active purchase documents and history bills. A history bill with a
+       project counts as that project's category. A bill without a project, in the
+       corporate system, counts as corporate. 0012 Harbor Point is construction: its two
+       POs and two history bills are all construction. Bluewater V1014's only bill has no
+       project, so it is corporate.
+    2. The bill-to entity: a category's fixed entity (HPC construction, HCM corporate), or
+       the owner or posting entity of projects of one category (PGSIM is stabilized).
+    It only chooses between exceptions (NOPO or OTHER), and the reason says what it was
+    inferred from. It never sets the project, entity or coding. Confidence is then medium.
+
+81. **Unknown category: a missing PO is OTHER, not NOPO.** When neither the vendor nor the
+    bill-to tells the category (0004: new vendor, bill-to "Hillpointe Development"), it is
+    unknown whether a PO is required at all (corporate bills need none). So `no_reference`,
+    `reference_not_found`, `reference_not_purchase_doc` and `project_unconfirmed` raise
+    OTHER (AP Manager), next to NEWVEND. 0004 is NEWVEND + OTHER, primary route Vendor
+    Master team.
+
+82. **Corporate documents.** A `no_reference` issue is not a hold when the known or likely
+    category has `requires_purchase_doc: false` (corporate). A likely corporate document
+    whose vendor lacks the `categories.corporate.vendor_fields` (Bluewater: Owner Dept and
+    Default GL blank) is held OTHER with "Corporate vendor with no owner department or
+    default GL on file; AP to assign department and GL", naming the blank columns.
+
+83. **A bill-to correction needs a purchase document.** Policy §2 allows posting to the
+    correct entity "if ... the PO or subcontract clearly identifies the project". With a
+    purchase document it is INFO, not a hold: 0014 reads "addressed to Hillpointe, LLC
+    (HLLC), posted to HPC per PO241088-031". Without one (e.g. a corporate invoice
+    addressed to HPC) the policy is silent, so it is held OTHER.
+
+84. **COI is checked on every bill by default; the lien waiver on pay applications.**
+    `coi.applies_to: all` (default) or `pay_applications`. §5 sits under "Subcontractor pay
+    applications", but it says "the vendor's COI", and the vendor master keeps COI dates
+    for suppliers and equipment vendors too, with `N/A` where insurance does not apply
+    (software, office supplies). Those N/A markers only mean something if other vendors'
+    invoices are checked. `lien_waiver.applies_to: pay_applications` (default) follows §5
+    ("include a conditional lien waiver for the current payment"), and `all` extends it to
+    invoices. Credit memos are never checked for either, because nothing is paid to the
+    vendor.
+
+85. **What a valid lien waiver is.** A waiver is required when the vendor master marks the
+    vendor Lien Waiver Required, when that flag is blank or unreadable (the reason says the
+    waiver is treated as required), or when the subcontract's clause requires one. It must
+    be attached (not "to follow"; the note is quoted in the reason). Its title must contain
+    the whole word "conditional" and not "unconditional" (`lien_waiver.required_type_words`
+    and `rejected_type_words`). Its amount must equal the current payment due (the invoice
+    total for a non-pay-application). Its through date must be on or after the end of the
+    application period, because a later date covers more, not less. Anything not read holds.
+
+86. **BANKCHG compares one address, the phone and the bank last 4.** The address is the
+    printed remit-to. If no remit-to is printed, or it only says the address is on file
+    (`payment_details.remit_on_file_phrases`, 0003 "Remit to address on file"), the
+    letterhead address is compared instead. A vendor name at the start of the remit-to is
+    removed. Addresses are compared ignoring case and punctuation, with `&` = `and` and the
+    `payment_details.address_abbreviations` (Street = St, Suite = Ste, P.O. Box = PO Box,
+    South = S). Phones are compared as digits, without a leading `phone_country_code`. The
+    bank last 4 is compared only when the invoice prints one. A bank last 4 that is unknown
+    in the vendor master always holds ("bank details on file unreadable; Treasury to
+    verify"), since no payment can then be verified. Email is never compared (#27). Which
+    fields are compared is `rules.yaml bank_change.compare`. A request to change payment
+    instructions always holds. The reason names only the phone number on file for
+    Treasury's call-back, never the invoice's contact details.
+
+87. **Over PO.** Applies to POs only: subcontracts are checked by the pay application math,
+    and service agreements by the fee. The invoice amount is its printed total, tax
+    included (§4 tax follows the line). Billed to date is the net total of every earlier
+    bill against the PO from the history, the ledger and this run, credits included (§6),
+    and the reason shows each source. A credit memo is never OVERPO. A PO without a total,
+    or an invoice whose total was not read, is held OTHER.
+
+88. **Unapproved change orders.** A pay application line linked to a change order (Task 6)
+    holds the whole application unless the log says Executed (`executed: True`). An unclear
+    status holds too. The application's net change by change orders must equal the
+    executed change orders' total, and its contract sum to date must equal the
+    subcontract's revised contract. A difference means unexecuted change orders are
+    included, so it is UNAPPCO. A value that was not read is OTHER. A line naming a change
+    order that is not in the log is UNAPPCO.
+
+89. **Pay application history.** Previous certificates must equal the total of the
+    vendor's earlier net bill totals (after retainage) against that subcontract (0003:
+    $86,400 + $97,200 = $183,600; 0009: four bills = $460,800). Retainage % must equal the
+    subcontract's. An extra check: the original contract sum must equal the subcontract's.
+    Mismatch is OTHER with both numbers. A pay application that bills a PO or service
+    agreement instead of a subcontract is OTHER.
+
+90. **Service agreement fee.** The invoice total must equal the monthly fee within
+    `service_agreement_fee_tolerance`. When the agreement lists fee components, the invoice
+    lines matched to each component must add up to it. A credit memo against an agreement
+    is not fee-checked. Whether the bill date falls inside the agreement term is not
+    checked: the policy does not ask for it.
+
+91. **Bill date periods (#43 applied).** A bill date in an Open period passes. A Closed
+    period passes too, because Task 9 posts it on the first day of the open period. A
+    Future period follows `periods.future_dated_action`: `hold` (OTHER, confidence medium)
+    or `post_to_open` (pass). A date in no period on the Periods tab, or a date outside an
+    open period when there is not exactly one open period, always holds.
+
+92. **A credit's original invoice.** The credit's `original_invoice_ref` is looked up among
+    all of the vendor's earlier bills (history, ledger, run), comparing letters and digits
+    only, case ignored. Not found, or not printed, is INFO "original invoice not found".
+    The credit is still entered, and §13 routes credits to AP Manager review anyway. Task 8's
+    duplicate key may replace this comparison.
+
+93. **Documents that are not bills get two checks only.** A document of type `other` (e.g.
+    a standalone lien waiver) gets the extraction and document type checks, held OTHER
+    (§11). Matching issues would otherwise add NOPO or NEWVEND and route a stray document
+    away from AP. Without an invoice (unreadable PDF) only the extraction issues are
+    reported.
+
+94. **"Not checked" when matching already holds.** A check that needs a vendor or a usable
+    purchase document passes with "not checked: ..." when matching could not give one,
+    because that matching issue already holds the document. If matching reported nothing
+    and the input is still missing (e.g. a pay application with no subcontract), the check
+    holds by itself.
+
+95. **Vendor data coding needs.** `rules.yaml vendors.coding_fields` lists the Vendor fields
+    that must be filled on every bill (`terms`, Policy §7: terms come from the vendor
+    master, never the invoice). A blank one is OTHER naming the Vendors tab column.
+
+96. **Summary, primary route and confidence.** `summarize(checks, rules)` lists the
+    exception codes and routes in `rules.yaml route_priority` order, and the primary route
+    is the first one's route. The list must name every exception key once. Confidence is
+    low when an extraction issue holds the document. It is medium when a check flags a
+    judgment call: a future-dated hold, a fuzzy vendor match, a suggested PO, or an
+    inferred category (#80). It is high otherwise, whether a clear rule failed or
+    everything passed. INFO reasons are listed separately. The pipeline (Task 11) builds the
+    Decision.
+
+97. **The prior billings interface.** `PriorBillings` has `billed_against(doc_no)`,
+    `bills_for(vendor_id, doc_no=None)` (all the vendor's bills when doc_no is None, for
+    the credit lookup) and `bills_against(doc_no)`, which was added so the OVERPO reason
+    can show history and run amounts separately. `HistoryBillings` is the simple version:
+    the bill history plus bills added with `plus()`. `from_invoice` turns an entered
+    document into a bill (printed total, negative for credits). Task 8 adds the ledger
+    behind the same interface.
