@@ -31,11 +31,15 @@ the effect against a run with the committed config. The tests never touch the re
    diff evidence/20261128T154043Z_batch01/exception_log.csv runs/*_batch01_newrule/exception_log.csv
    ```
    A new inbox needs no reset: `ap-run --inbox path/to/new_batch` applies the new rule.
-4. **Optional:** `pytest tests/test_rule_changes.py` shows the rehearsed changes still
-   behave as described. The full `pytest` also has tests that pin the *committed* policy
-   (the expected outcome of each of the 20 invoices, the routes in Policy §12). After a
-   real rule change, those fail on purpose and name the documents whose outcome changed.
-   That shows the change took effect. It does not mean something is broken.
+4. **About `pytest` after a change.** The tests pin the *committed* policy: the expected
+   outcome of each of the 20 invoices, the Policy §12 routes, the evidence files. After a
+   real rule change, the tests that the change affects fail on purpose, and their messages
+   name the documents and values that moved. That shows the change took effect. It does not
+   mean something is broken. For example, with the tolerance at $5,000: 31 tests failed and
+   40 had setup errors, all about 0001 and the $500 tolerance. The other 902 passed. The
+   rehearsal tests (`pytest tests/test_rule_changes.py`) apply each change to a *copy* of
+   the committed config, so run them before editing the real file. If the change is
+   permanent, update the pinned expectations and regenerate `evidence/`.
 
 To undo a reset, rename `state/ledger.<timestamp>.bak.json` back to `state/ledger.json`.
 
