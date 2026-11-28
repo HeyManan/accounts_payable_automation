@@ -1228,3 +1228,17 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      commands still shows full paths, to make them easy to open. `tests/test_relative_paths.py`
      fails if a manifest, log or CSV of the evidence, a normal run, a run of unreadable
      files or a stopped run contains an absolute path.
+
+148. **Which tests are `snapshot` tests is measured, not guessed.** Each of the ten changes in
+     `docs/RULE_CHANGES.md` was applied to the real `rules.yaml` or workbook of a fresh clone,
+     and the full suite run. Every test that failed under at least one change is marked
+     `@pytest.mark.snapshot` (88 test functions, 163 items with their parameters), as is all
+     of `tests/test_rule_changes.py`, whose rehearsals compare with the committed baseline.
+     Then `pytest -m "not snapshot"` (820 items) was rerun under all ten changes, and it passed
+     every time. One fixture was changed first: the `test_outputs` module fixture asserted
+     which documents are entered, so any change errored all 30 writer tests. That assertion
+     is now its own snapshot test, and the format tests stay unmarked. The quick-reference
+     edits at the end of RULE_CHANGES.md (renaming a code, rounding mode, and so on) were not
+     measured. If one of them trips an unmarked test, mark that test once it is confirmed to
+     pin a result rather than a behavior. `--strict-markers` is on, so a misspelled marker
+     fails.

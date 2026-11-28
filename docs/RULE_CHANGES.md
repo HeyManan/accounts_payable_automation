@@ -31,15 +31,24 @@ the effect against a run with the committed config. The tests never touch the re
    diff evidence/20261128T162504Z_batch01/exception_log.csv runs/*_batch01_newrule/exception_log.csv
    ```
    A new inbox needs no reset: `ap-run --inbox path/to/new_batch` applies the new rule.
-4. **About `pytest` after a change.** The tests pin the *committed* policy: the expected
-   outcome of each of the 20 invoices, the Policy §12 routes, the evidence files. After a
-   real rule change, the tests that the change affects fail on purpose, and their messages
-   name the documents and values that moved. That shows the change took effect. It does not
-   mean something is broken. For example, with the tolerance at $5,000: 31 tests failed and
-   40 had setup errors, all about 0001 and the $500 tolerance. The other 902 passed. The
-   rehearsal tests (`pytest tests/test_rule_changes.py`) apply each change to a *copy* of
-   the committed config, so run them before editing the real file. If the change is
-   permanent, update the pinned expectations and regenerate `evidence/`.
+4. **Run the tests that must still pass:**
+   ```bash
+   pytest -m "not snapshot"      # must pass after any change on this page
+   pytest                        # everything; the snapshot tests fail on purpose after a change
+   ```
+   Tests marked `snapshot` (registered in `pyproject.toml`) pin *today's* expected result on
+   the 20 sample invoices under the committed `rules.yaml` and workbook: which documents
+   are held and why, routes, approvers, splits, dates, and the committed evidence. After a
+   real change they fail on purpose, and their messages name the documents and values that
+   moved. That shows the change took effect. It does not mean something is broken. All the
+   other tests (code behavior, validation, file formats, robustness) must still pass.
+   **Checked:** each of the ten changes below was applied to the real files of a fresh
+   clone, and `pytest -m "not snapshot"` passed every time (820 tests). With the tolerance
+   at $5,000, the full `pytest` had 36 snapshot failures: 0001 is now entered, and every
+   count, file and reason that included it moved. The rehearsal tests in `tests/test_rule_changes.py` are snapshot tests too,
+   because each compares with the committed config, so run `pytest -m snapshot` *before*
+   editing the real file. If the change is permanent, update the pinned expectations and
+   regenerate `evidence/`.
 
 To undo a reset, rename `state/ledger.<timestamp>.bak.json` back to `state/ledger.json`.
 

@@ -194,8 +194,9 @@ code. For example:
 | BANKCHG to another team | `exception_codes.bank_change.route` |
 | New vendor, open period, allocation % | the master data workbook |
 
-After editing, run `ap-runs` to check the config. The ledger remembers earlier runs, so to
-see a rule's effect on a batch already processed, `ap-reset-state --confirm` first.
+After editing, run `ap-runs` to check the config, and `pytest -m "not snapshot"` (the
+tests that must pass after any rule change). The ledger remembers earlier runs, so to see
+a rule's effect on a batch already processed, `ap-reset-state --confirm` first.
 **[docs/RULE_CHANGES.md](docs/RULE_CHANGES.md)** has the exact edit and the effect on the
 20 sample invoices for each likely change, and how to add a new kind of rule.
 
@@ -238,8 +239,14 @@ runs/ state/ reference/   created by runs, not committed: run folders, the ledge
 
 ```bash
 pytest                         # all tests, no API calls (about a minute)
+pytest -m "not snapshot"       # what must pass after a rule change (see below)
 python -m pyflakes src tests   # lint
 ```
+
+Tests marked `snapshot` pin today's expected result on the 20 sample invoices (who is held
+and why, routes, approvers, amounts, the committed evidence). After a rule change they fail
+on purpose and show what moved; `pytest -m "not snapshot"` must still pass
+([docs/RULE_CHANGES.md](docs/RULE_CHANGES.md#how-to-make-a-change)).
 
 - [docs/TECHNICAL.md](docs/TECHNICAL.md): each step in detail (models, reference loader,
   PO index, extraction, matching, rules, duplicates, coding, outputs, pipeline, where each
