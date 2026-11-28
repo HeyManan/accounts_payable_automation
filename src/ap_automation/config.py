@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import yaml
 from dotenv import load_dotenv
@@ -34,6 +34,7 @@ from pydantic import (
 )
 
 from ap_automation.models.reference import Vendor  # models never import config
+from ap_automation.models.types import MatchIssueKind
 
 _ROOT_CONTEXT_KEY = "project_root"
 
@@ -505,6 +506,20 @@ class MatchingSettings(_StrictModel):
     likely_purchase_doc: LikelyPurchaseDoc
 
 
+class PaymentDetailSettings(_StrictModel):
+    """Task 7 BANKCHG: how printed addresses and phones are compared with the vendor master."""
+
+    address_abbreviations: dict[str, str]
+    remit_on_file_phrases: list[str]
+    phone_country_code: str | None
+
+    @model_validator(mode="after")
+    def _digits_code(self) -> PaymentDetailSettings:
+        if self.phone_country_code is not None and not self.phone_country_code.isdigit():
+            raise ValueError("phone_country_code must contain digits only")
+        return self
+
+
 class Outputs(_StrictModel):
     runs_dir: ProjectPath
     state_dir: ProjectPath
@@ -548,6 +563,7 @@ class Settings(_StrictModel):
     env_file: ProjectPath
     inputs: Inputs
     matching: MatchingSettings
+    payment_details: PaymentDetailSettings
     outputs: Outputs
     llm: LLMSettings
     logging: LoggingSettings
@@ -702,6 +718,8 @@ class ExceptionCodes(_StrictModel):
 
 class VendorRules(_StrictModel):
     active_status: str  # Vendors tab Status of a usable vendor (Policy §8)
+    # Vendor fields coding needs on every bill (e.g. terms); blank -> hold (Task 7).
+    coding_fields: Annotated[list[str], AfterValidator(_vendor_field_names)]
 
 
 class PeriodRules(_StrictModel):
@@ -715,6 +733,77 @@ class PeriodRules(_StrictModel):
         if self.open_status.casefold() == self.future_status.casefold():
             raise ValueError("open_status and future_status must differ")
         return self
+
+
+_ISSUE_KINDS: frozenset[str] = frozenset(get_args(MatchIssueKind))
+_EXCEPTION_KEYS: tuple[str, ...] = tuple(ExceptionCodes.model_fields)
+_CATEGORY_KEYS: frozenset[str] = frozenset(Categories.model_fields)
+
+
+def _issue_map(value: dict[str, str]) -> dict[str, str]:
+    """Matching issue kind -> exception purpose key; both must be known names."""
+    unknown = sorted(set(value) - _ISSUE_KINDS)
+    if unknown:
+        raise ValueError(f"not matching issue kinds: {unknown} (use {sorted(_ISSUE_KINDS)})")
+    bad = sorted({v for v in value.values() if v not in _EXCEPTION_KEYS})
+    if bad:
+        raise ValueError(f"not exception_codes keys: {bad} (use {list(_EXCEPTION_KEYS)})")
+    return value
+
+
+IssueMap = Annotated[dict[str, str], AfterValidator(_issue_map)]
+
+
+class MatchIssueExceptions(_StrictModel):
+    """Which exception each matching issue kind raises (Task 7)."""
+
+    default: IssueMap
+    by_category: dict[str, IssueMap]
+    unknown_category: IssueMap
+
+    @model_validator(mode="after")
+    def _complete(self) -> MatchIssueExceptions:
+        missing = sorted(_ISSUE_KINDS - set(self.default))
+        if missing:
+            raise ValueError(f"default must map every matching issue kind; missing {missing}")
+        unknown = sorted(set(self.by_category) - _CATEGORY_KEYS)
+        if unknown:
+            raise ValueError(f"by_category: not categories: {unknown}")
+        return self
+
+    def exception_for(self, kind: str, category: str | None) -> str:
+        """The purpose key for an issue kind, given the known or likely category."""
+        override = (self.by_category.get(category, {}) if category is not None
+                    else self.unknown_category)
+        return override.get(kind, self.default[kind])
+
+
+def _route_priority(value: list[str]) -> list[str]:
+    if sorted(value) != sorted(_EXCEPTION_KEYS):
+        raise ValueError(
+            f"must name every exception_codes key exactly once: {list(_EXCEPTION_KEYS)}"
+        )
+    return value
+
+
+class BankChangeRules(_StrictModel):
+    # Vendor master fields compared with the invoice. Email is not offered: the vendor
+    # master has no email column and the check never compares it (ASSUMPTIONS #27).
+    compare: list[Literal["remit_address", "phone", "bank_last4"]]
+
+
+AppliesTo = Literal["all", "pay_applications"]
+
+
+class LienWaiverRules(_StrictModel):
+    applies_to: AppliesTo
+    required_type_words: list[str] = Field(min_length=1)
+    rejected_type_words: list[str]
+    note_keywords: list[str]
+
+
+class CoiRules(_StrictModel):
+    applies_to: AppliesTo
 
 
 # Names of the decimal module's rounding modes (decimal.ROUND_HALF_UP == "ROUND_HALF_UP").
@@ -752,6 +841,11 @@ class Rules(_StrictModel):
     vendors: VendorRules
     periods: PeriodRules
     rounding: Rounding
+    match_issue_exceptions: MatchIssueExceptions
+    route_priority: Annotated[list[str], AfterValidator(_route_priority)]
+    bank_change: BankChangeRules
+    lien_waiver: LienWaiverRules
+    coi: CoiRules
 
 
 # ---------------------------------------------------------------------------

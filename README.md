@@ -9,12 +9,13 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 6**: configuration, shared data models, the reference data loader, the
-> PO / contract index, LLM invoice extraction and matching. `ap-run` loads and validates the
-> configuration and prints `config OK`. `ap-extract` extracts one inbox folder with the LLM.
-> The loader (`core/reference.py`), the PO index (`core/po_index.py`), extraction
-> (`core/extract.py`) and matching (`core/match.py`) are library steps; `ap-run` does not
-> call them yet (the pipeline, Task 11, will).
+> Status: **Task 7**: configuration, shared data models, the reference data loader, the
+> PO / contract index, LLM invoice extraction, matching and the rule checks. `ap-run` loads
+> and validates the configuration and prints `config OK`. `ap-extract` extracts one inbox
+> folder with the LLM. The loader (`core/reference.py`), the PO index (`core/po_index.py`),
+> extraction (`core/extract.py`), matching (`core/match.py`) and the rule checks
+> (`core/rules.py`) are library steps; `ap-run` does not call them yet (the pipeline,
+> Task 11, will).
 
 ## Setup
 
@@ -79,6 +80,8 @@ src/ap_automation/
     po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
     extract.py         invoice PDF -> ExtractedInvoice with the LLM, checks, cache (Task 5)
     match.py           ExtractedInvoice -> MatchResult: vendor, PO, project, entity, lines (Task 6)
+    prior_billings.py  amounts already billed per PO / vendor (history + bills entered since)
+    rules.py           every policy check -> CheckResults, and their summary (Task 7)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -401,11 +404,68 @@ and `project_unconfirmed`, with the suggestion PO241088-022 ($38.40 per ton, aga
 $41.10 on PO2410315-019). 0014 has no issue and `bill_to_corrected_from: HLLC`. 0009's
 "Change Order 2" line is linked to CO2, which is pending; Task 7 checks that.
 
+## Rule checks
+
+`ap_automation.core.rules.run_checks(extraction, match, reference, po_index, prior, config,
+logger=None)` applies the AP policy to one matched document and returns a `CheckResult` for
+every check, so the exception log can give every reason, not just the first. A failed
+check is `HOLD` (not entered) or `INFO` (entered and noted), with the exception purpose key
+from `rules.yaml exception_codes` and a plain-English reason with the numbers. No LLM. A
+check whose input is missing holds; it never assumes. Duplicates (DUP) are Task 8, coding
+and posting dates Task 9, the decision Task 11.
+
+| Check | Policy | Holds with | Settings |
+|---|---|---|---|
+| `extraction` | §1 | OTHER, one per extraction issue | (Task 5 issues) |
+| `document_type` | §11 | OTHER: not a bill, pay application or credit memo (then nothing else runs) | |
+| `matching` | §2 §6 §8 | per issue kind: NEWVEND, NOPO, UNAPPCO, OTHER (one result per exception) | `rules.yaml match_issue_exceptions` |
+| `bill_to_correction` | §2 | INFO "addressed to X, posted to Y per <PO, subcontract or service agreement>"; OTHER when none identifies the project | |
+| `payment_details` | §8 | BANKCHG: payment-instruction request; remit address (or letterhead), phone or bank last 4 differs; bank last 4 unknown on file. Never email | `rules.yaml bank_change.compare`, `settings.yaml payment_details` |
+| `over_po` | §6 | OVERPO: PO total − billed (history, ledger, this run, credits included) − this invoice is over by more than the tolerance. POs only; credits never | `rules.yaml po_matching.over_po_tolerance` |
+| `change_order_lines` | §5 | UNAPPCO: a line bills a change order that is not executed | |
+| `contract_sum` | §5 | UNAPPCO: net change by COs / contract sum to date ≠ executed COs / revised contract | |
+| `lien_waiver` | §5 | LIEN: required (vendor flag, unknown flag, or contract) and missing, not conditional, wrong amount, or ends before the period | `rules.yaml lien_waiver` |
+| `insurance` | §5 | COI: expired before the bill date, blank or unreadable. N/A passes | `rules.yaml coi.applies_to` (`all` / `pay_applications`) |
+| `pay_app_history` | §5 | OTHER: previous certificates ≠ earlier bills; retainage % or original contract ≠ subcontract | |
+| `service_fee` | §6 | OTHER: total ≠ monthly fee, or a fee component billed wrong | `rules.yaml po_matching.service_agreement_fee_tolerance` |
+| `bill_date_period` | §7 | OTHER: Future period (per `future_dated_action`), or no period on the Periods tab | `rules.yaml periods` |
+| `vendor_coding_data` | §7 | OTHER: a vendor field coding needs is blank (terms) | `rules.yaml vendors.coding_fields` |
+| `credit_original` | §9 | INFO "original invoice not found" | |
+
+**Matching issues.** `match_issue_exceptions.default` maps every Task 6 issue kind to an
+exception key. `by_category` overrides it for the known category, or the *likely* one when
+there is no PO (the vendor's POs and history, then the bill-to entity; ASSUMPTIONS #80).
+It is used for routing only. `unknown_category` covers documents where neither is known.
+So 0012 (no PO, Harbor Point's POs are all construction) is NOPO to the Project Manager,
+with the likely PO PO241088-022 in the reason. A stabilized invoice without its service
+agreement is OTHER to the AP Manager. A new vendor with no PO (0004) is NEWVEND + OTHER.
+
+**Prior billings.** Checks read earlier bills through the `PriorBillings` protocol in
+`core/prior_billings.py`: `billed_against(doc_no)`, `bills_against(doc_no)` and
+`bills_for(vendor_id, doc_no=None)`. `HistoryBillings.from_reference(ref)` is the bill
+history; `.plus(from_invoice(invoice, match))` adds a bill entered earlier in the run
+(0001 after the 0011 credit: over the PO by $1,392.07 instead of $3,552.07). Task 8 adds
+the ledger behind the same interface.
+
+**Summary.** `summarize(checks, config.rules)` returns a `CheckSummary`: `held`, the
+exception keys, codes and routes in `rules.yaml route_priority` order, the primary route,
+the INFO notes, and a confidence with its reason. Confidence is `low` when an extraction
+issue holds the document. It is `medium` for a judgment call: a future-dated hold, a fuzzy
+vendor match, a suggested PO, or an inferred category. Otherwise it is `high`.
+
+With a logger, one execution-log event per document (`step: rules`, result `OK` or `WARN`)
+holds every check result and the summary.
+
+On Batch 01 and 02 with the history only: 0001 OVERPO ($3,552.07 over), 0004 NEWVEND +
+OTHER, 0006 BANKCHG, 0009 UNAPPCO + LIEN, 0012 NOPO, 0013 LIEN + COI, 0014 INFO only. The
+other 13 pass every check here. Duplicates, resends and revisions among them are Task 8's
+check.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
+| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -445,6 +505,14 @@ Examples:
 | Mark corporate vendors by Owner Dept only | `categories.corporate.vendor_fields: [owner_dept]` |
 | Stricter fuzzy vendor matching | `matching.vendor_name.threshold` / `margin` in `settings.yaml` |
 | Recognise another purchase document number format | add a regex with `(?P<doc_no>...)` to `matching.reference.purchase_doc_patterns` |
+| Send a stabilized invoice without its agreement to NOPO | remove the `match_issue_exceptions.by_category.stabilized` overrides |
+| Make another issue raise a different code | `match_issue_exceptions.default.<issue kind>: <exception key>` |
+| Pick a different primary route first | reorder `route_priority` |
+| Check COI on pay applications only | `coi.applies_to: pay_applications` |
+| Require lien waivers on invoices too | `lien_waiver.applies_to: all` |
+| Stop holding for phone differences | remove `phone` from `bank_change.compare` |
+| Treat another address abbreviation as equal | add it to `payment_details.address_abbreviations` in `settings.yaml` |
+| Hold bills whose vendor has no W9 on file | `vendors.coding_fields: [terms, w9_on_file]` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

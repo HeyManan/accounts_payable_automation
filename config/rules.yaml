@@ -133,6 +133,9 @@ exception_codes:
 # ---------------------------------------------------------------------------
 vendors:
   active_status: Active                       # Policy §8 "Use only Active vendor IDs"
+  # Vendor master fields (Vendor model names) coding needs on every bill. Blank or unreadable
+  # -> hold OTHER naming the field (Policy §7: terms come from the vendor master).
+  coding_fields: [terms]
 periods:
   open_status: Open                           # Policy §7 Periods tab status of an open period
   future_status: Future                       # Periods tab status of a period not yet open
@@ -143,7 +146,8 @@ periods:
   #   hold          held (OTHER, AP Manager), not entered            <- default
   #   post_to_open  posted on the first day of the open period (§7 read literally)
   # Decided from the period status, never from today's date. A bill dated in a period that is
-  # not on the Periods tab is always held, whichever value is set. Applied by Task 9 (coding).
+  # not on the Periods tab is always held, whichever value is set. The hold is the Task 7
+  # bill_date_period check; the posting date is set by Task 9 (coding).
   future_dated_action: hold
 
 # ---------------------------------------------------------------------------
@@ -154,3 +158,78 @@ rounding:
   mode: ROUND_HALF_UP                         # Python decimal rounding mode (half a cent rounds up)
   tax_difference_to: largest_line             # Policy §4 tax rounding difference on the largest line
   allocation_difference_to_entity: HCM        # Policy §2 allocation rounding difference on the HCM line
+
+# ---------------------------------------------------------------------------
+# Rule checks (Task 7). Values are exception purpose keys (keys of exception_codes).
+# ---------------------------------------------------------------------------
+# Matching (Task 6) reports issues; this maps each issue kind to an exception. `default`
+# must list every kind. `by_category` overrides it for a document whose category is known,
+# or likely (vendor's purchase documents and bill history, then the bill-to entity; used for
+# routing only, ASSUMPTIONS #80). `unknown_category` overrides it when neither is known.
+# A `no_reference` issue on a category with requires_purchase_doc: false is not a hold.
+match_issue_exceptions:
+  default:
+    no_reference: no_po                       # Policy §6 "If none is referenced, hold (NOPO)"
+    reference_not_found: no_po                # Policy §6, §12 no PO or subcontract reference
+    reference_not_purchase_doc: no_po         # an order form or quote where a PO is required
+    project_unconfirmed: no_po                # Policy §12 "or project cannot be confirmed"
+    reference_inactive: other                 # PO index entry removed, invalid or unreadable
+    reference_ambiguous: other                # two purchase document numbers in the reference
+    vendor_not_found: new_vendor              # Policy §8 "not in the vendor master, hold (NEWVEND)"
+    vendor_ambiguous: other
+    vendor_inactive: other                    # Policy §8 inactive (merged) records must not be used
+    vendor_mismatch: other
+    vendor_unconfirmed: other
+    project_system_conflict: other            # ASSUMPTIONS #5, #36
+    bill_to_missing: other
+    bill_to_invalid: other                    # Policy §2 "not a Hillpointe legal entity is a hold"
+    line_unmapped: other                      # Policy §4 each line codes to the PO line it relates to
+    change_order_not_in_log: unapproved_change_order   # Policy §5 only executed change orders
+  by_category:
+    construction: {}
+    stabilized:                               # no Project Manager: service agreement problems go to AP
+      no_reference: other
+      reference_not_found: other
+      reference_not_purchase_doc: other
+      project_unconfirmed: other
+    corporate:                                # e.g. Bluewater V1014: no Owner Dept or Default GL
+      project_unconfirmed: other
+  unknown_category:                           # e.g. a new vendor: whether a PO is needed is unknown
+    no_reference: other
+    reference_not_found: other
+    reference_not_purchase_doc: other
+    project_unconfirmed: other
+
+# Order in which exceptions pick the primary route of a held document (all routes are listed).
+# Must name every exception_codes key once.
+route_priority:
+  - new_vendor
+  - bank_change
+  - duplicate
+  - no_po
+  - unapproved_change_order
+  - lien_waiver_missing
+  - coi_expired
+  - over_po
+  - other
+
+bank_change:                                  # Policy §8, ASSUMPTIONS #27
+  # Vendor master fields compared with the invoice (only when the master has a value).
+  # Email is never compared: the vendor master has no email column. An explicit request to
+  # change payment instructions is always a hold.
+  compare: [remit_address, phone, bank_last4]
+
+lien_waiver:                                  # Policy §5
+  applies_to: pay_applications                # pay_applications | all (invoices too)
+  # The waiver title must contain one of these words and none of the rejected ones
+  # ("Conditional waiver and release on progress payment"; "unconditional" also contains
+  # "conditional").
+  required_type_words: [conditional]
+  rejected_type_words: [unconditional]
+  # Printed notes containing one of these are quoted in the reason ("waiver to follow ...").
+  note_keywords: [waiver]
+
+coi:                                          # Policy §5 COI expiration on or after the bill date
+  # all: every bill and pay application of a vendor whose COI is not N/A (default).
+  # pay_applications: subcontractor pay applications only (the §5 heading). ASSUMPTIONS #84.
+  applies_to: all
