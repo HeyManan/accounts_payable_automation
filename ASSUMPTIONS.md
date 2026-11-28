@@ -1047,3 +1047,82 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      file is written even with no rows (header only), so a rerun that enters nothing leaves
      an empty Intacct file as evidence. One execution-log event (`step: outputs`) lists the
      files and row counts (the xlsx counts both tabs), or the validation errors (`ERROR`).
+
+## Pipeline (Task 11)
+
+132. **Every decided document joins the in-run list, not only entered ones.** The task says
+     an entered document is added to PriorBillings' in-run list at once. The pipeline adds
+     every document's ledger record (`prior.plus_run`), entered or held, as Task 8's design
+     says. Only ENTERED records count as billings or duplicates. A HELD one only gives a
+     later copy in the same batch its "previously held earlier in this run" note. The
+     in-run list is the same list of records appended to the ledger at the end.
+
+133. **Offline mode is a small change to extraction (Task 5).** `extract_invoice` gained
+     `offline=False` and the issue kind `offline`. With `--offline` the cache is used as
+     usual, and a miss returns no invoice with the issue "not extracted: offline run, ...".
+     The client is never called, so no API key is needed. The issue holds the document
+     OTHER through the existing extraction check, with confidence low. Its HELD ledger
+     record has no invoice (file name and SHA-256 only), so a later online run of the
+     same file gets the "previously held" note. Doing the cache lookup in the pipeline
+     instead would have copied the cache key logic.
+
+134. **The API key is needed only when a document needs the API (updated before merge).** A
+     run without `--offline` makes a client only when `ANTHROPIC_API_KEY` is set, and never
+     asks for the key at the start. With no key, extraction still uses the cache. A fully
+     cached run then succeeds exactly as it would with a key, with 0 API calls. A cache miss
+     with no key gets the extraction issue `no_api_key` ("not extracted:
+     ANTHROPIC_API_KEY not set, ...", the variable named by `llm.api_key_env`). That holds
+     the document OTHER with confidence low, like an offline miss, and the run goes on.
+     `extract_invoice` reads a `None` client outside offline mode as "no key". The first
+     draft of Task 11 stopped a non-offline run with no key at the start (exit 2), which
+     blocked runs that never needed the API. `ap-extract` still requires the key, because
+     extracting is its whole purpose.
+
+135. **Run ids and labels.** The run id is `outputs.run_id_format` with the start time (UTC,
+     `run_timestamp_format`, to the second) and the label. The label defaults to the inbox
+     folder name and must match `outputs.run_label_pattern` (letters, digits, `-`, `_`), so
+     it cannot climb out of `runs/`. An existing run folder is never reused or overwritten:
+     a second run with the same label in the same second stops (exit 1) instead of getting
+     a made-up suffix.
+
+136. **What stops a run, and what holds a document.** A stop is anything that makes the run
+     as a whole untrustworthy: config, reference data, PO index, ledger unreadable, vendor
+     merge config, prompt files, output validation or writing, ledger append. Exit 1, a
+     `failed` manifest, nothing added to the ledger. Anything that goes wrong for one
+     document is a hold. A `CodingError` adds a HOLD check `coding` (OTHER, "cannot be
+     coded: <reason>") and the checks are summarized again. An unexpected exception
+     replaces that document's checks with one HOLD check `processing` (OTHER,
+     "processing error: <type>: <message>"), confidence low, because the document was not
+     fully checked. Its HELD ledger record is built from the extraction if there is one,
+     else from the file's SHA-256.
+
+137. **The ledger is written only after the outputs, and a failed ledger write is loud.** If
+     `write_outputs` fails, no records are appended. If the outputs are saved but the
+     ledger append then fails (disk full, permissions), the run is marked `failed` and the
+     message says the files were written but the ledger was not: do not upload them, fix
+     the ledger and run again. The files cannot be rolled back silently, and a rerun would
+     produce them again in a new folder.
+
+138. **Ledger exception keys are in route_priority order** (the summary's order, as Task 10's
+     test helper did), so `hold_codes` read like the exception log.
+
+139. **Manifest counts.** `held_by_code` counts a document under each of its codes (0004
+     counts for NEWVEND and OTHER), in route_priority order. `duplicates` = held documents
+     with DUP. `info_notes` = INFO notes on all documents (a held document's "previously
+     held" note counts). `info_rows` = entered documents with notes, i.e. the exception
+     log's INFO rows. `llm.calls` counts API requests, schema retries included. The code
+     version is the package version, `git rev-parse HEAD` and whether the working tree has
+     uncommitted changes, each null when not available. A failed run's manifest has the
+     counts of the documents decided before it stopped.
+
+140. **`ap-run --inbox` is required and takes one folder.** Task 1's placeholder (`ap-run`
+     printing "config OK", repeatable `--inbox`) is replaced. One run = one inbox = one run
+     folder and one manifest. `inputs.invoice_batches` is still validated and used by the
+     tests, but `ap-run` processes only the folder it is given. `ap-runs` also loads and
+     validates the config, so it is the quick config check now.
+
+141. **`ap-reset-state`.** Without `--confirm` it changes nothing, explains what a reset
+     does, and exits 1, so a script cannot reset by accident. With `--confirm` and no
+     ledger, there is nothing to reset (exit 0). It calls Task 8's `reset_ledger`: the
+     ledger is renamed, never deleted. The PO index (`reference/`) is not reset either: it
+     is derived data and is synced at the start of every run anyway.

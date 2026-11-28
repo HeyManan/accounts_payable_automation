@@ -553,6 +553,27 @@ def _timestamp_format(value: str) -> str:
     return value
 
 
+def _run_id_format(value: str) -> str:
+    """The run folder name format, with {timestamp} and {label} (Task 11)."""
+    try:
+        sample = value.format(timestamp="t", label="l")
+    except (KeyError, IndexError, ValueError) as exc:
+        raise ValueError(f"use only {{timestamp}} and {{label}}: {exc}") from exc
+    if "{timestamp}" not in value or "{label}" not in value:
+        raise ValueError("must contain {timestamp} and {label}")
+    if any(sep in sample for sep in ("/", "\\")) or sample in (".", ".."):
+        raise ValueError("must be a folder name, not a path")
+    return value
+
+
+def _regex(value: str) -> str:
+    try:
+        re.compile(value)
+    except re.error as exc:
+        raise ValueError(f"invalid regular expression: {exc}") from exc
+    return value
+
+
 def _file_name(value: str) -> str:
     if Path(value).name != value or value in (".", ".."):
         raise ValueError("must be a plain file name, without folders")
@@ -591,6 +612,17 @@ class Outputs(_StrictModel):
     extract_dir: ProjectPath
     files: OutputFiles
     staging_prefix: FileName   # temporary folder inside the run folder (Task 10)
+    # Task 11: run folders and their manifest.
+    run_id_format: Annotated[str, AfterValidator(_run_id_format)]
+    run_timestamp_format: Annotated[str, AfterValidator(_timestamp_format)]
+    run_label_pattern: Annotated[str, AfterValidator(_regex)]
+    manifest_file: FileName
+
+    @model_validator(mode="after")
+    def _manifest_not_an_output(self) -> Outputs:
+        if self.manifest_file in self.files.model_dump().values():
+            raise ValueError("manifest_file must differ from the outputs.files names")
+        return self
 
 
 class LLMSettings(_StrictModel):

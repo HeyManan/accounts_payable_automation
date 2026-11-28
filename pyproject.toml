@@ -27,6 +27,8 @@ dev = [
 [project.scripts]
 ap-run = "ap_automation.cli:main"
 ap-extract = "ap_automation.cli:extract_main"
+ap-reset-state = "ap_automation.cli:reset_main"
+ap-runs = "ap_automation.cli:runs_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

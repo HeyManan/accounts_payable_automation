@@ -614,3 +614,55 @@ validation of the import file only. Tests on Decisions built from the committed 
   job cost fields row by row (TASK_ID needs PROJECT_ID, COST_TYPE_ID and REFERENCE_NO;
   PROJECT_ID needs TASK_ID), still without deciding which lines are job cost. 5 tests,
   including the retainage line. #126 updated.
+
+## Task 11: Pipeline and CLI (2026-11-27)
+
+**Task.** Wire the existing modules into one run: `core/pipeline.py` (no printing, returns
+a `RunResult`) takes an inbox folder, produces the run folder and its manifest, then updates
+the ledger. CLI: `ap-run --inbox [--label] [--offline]`, `ap-reset-state --confirm`,
+`ap-runs`. End-to-end test of the demo sequence without API calls, then the real sequence
+once on the project's state and cache.
+
+**What the AI did.**
+- Read CLAUDE.md, README, ASSUMPTIONS and every module in `core/` before designing. Took
+  the per-document order from `dedupe.py`'s docstring and Task 10's test helper (match →
+  run_checks with `prior.for_document` → check_duplicate → summarize → code_document →
+  Decision → `plus_run`), so the pipeline uses the existing functions unchanged.
+- Checked the literal scanner in `test_config.py` before adding settings. The new
+  `outputs.run_timestamp_format` made `ap-extract`'s own timestamp literal a hit, so that
+  line now reads the setting.
+- One small change to an existing module: `extract_invoice(offline=True)` and the issue
+  kind `offline`. Keeping the cache key logic in one place was better than copying it into
+  the pipeline (ASSUMPTIONS #133).
+- New settings `outputs.run_id_format`, `run_timestamp_format`, `run_label_pattern`,
+  `manifest_file`, validated in `config.py` (both placeholders present, a folder name, a
+  valid regex, a manifest name that is not an output file name).
+- Ran the three-run demo in a scratch sandbox (temp settings, cache seeded from the
+  fixtures, `--offline`) and read the exception logs and the manifest before writing the
+  tests. 39 new tests in `tests/test_pipeline.py`: the three runs (files, holds, reasons,
+  amounts, ledger after each run, manifests and hashes, CLI summary, execution log steps,
+  `ap-runs`), plus output validation failure (no ledger records, existing ledger
+  unchanged), an unexpected error on one document, a CodingError, offline with an empty
+  cache, a run folder that already exists, label rules, an unreadable ledger, both reset
+  modes, and the two new config validators.
+- Real run: checked first that the project cache had an entry for all 20 PDFs under the
+  current key, so the online runs made no API calls (0 calls, 35 cache hits). Then
+  `ap-reset-state` (refused), `ap-reset-state --confirm` (no ledger yet), and the three
+  runs. Their four CSVs are byte-identical to the test sandbox's, apart from run ids.
+
+**What was corrected or decided along the way.**
+- The first draft kept the ledger exception keys in check order. Switched to the
+  summary's route_priority order, as Task 10's helper did (#138).
+- `ap-runs` first sorted by start time with a sentinel for unreadable manifests. Run ids
+  start with the UTC time, so folder name order is enough, and the sentinel went.
+- Every held document joins the in-run list (Task 8's design), not only entered ones, as
+  the task text said; only entered ones count as billings (#132).
+- Decisions recorded in ASSUMPTIONS #132-141.
+- Follow-up before merge (asked by the user): the API key is now needed only at the first
+  cache miss, not at run start. The pipeline makes a client only when the key is set.
+  `extract_invoice` reads a `None` client as "no key": the cache still works, and a miss
+  gets a `no_api_key` issue, so that document is held OTHER and the run goes on. 3 tests:
+  a fully cached run with no key and no `--offline`, a run where one document misses, and
+  the extraction unit case. The first draft of the miss test left out 0003's fixture, but
+  0019 has the same bytes and seeded the same cache entry, so the test used 0002 instead.
+  #134 rewritten.

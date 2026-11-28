@@ -301,6 +301,13 @@ outputs:
   # Files are written into this temporary folder inside the run folder first, then moved
   # into place, so a failure never leaves half a set of outputs.
   staging_prefix: .outputs-staging-
+  # Task 11: each `ap-run` writes into runs_dir/<run id>. The run id is the start time (UTC,
+  # run_timestamp_format) and the label (--label, else the inbox folder name). A label must
+  # match run_label_pattern, so it is a safe folder name. An existing folder is never reused.
+  run_id_format: "{timestamp}_{label}"
+  run_timestamp_format: "%Y%m%dT%H%M%SZ"
+  run_label_pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$'
+  manifest_file: manifest.json   # inside each run folder: inputs, hashes, counts (ap-runs reads it)
 
 llm:
   provider: anthropic
