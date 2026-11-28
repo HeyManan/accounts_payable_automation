@@ -25,6 +25,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    NonNegativeInt,
     PositiveInt,
     SecretStr,
     ValidationError,
@@ -445,6 +446,7 @@ class Outputs(_StrictModel):
     reference_dir: ProjectPath
     po_index_file: str
     cache_dir: ProjectPath
+    extract_dir: ProjectPath
 
 
 class LLMSettings(_StrictModel):
@@ -454,6 +456,20 @@ class LLMSettings(_StrictModel):
     temperature: float | None = Field(ge=0, le=1)
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None
     api_key_env: str
+    input_mode: Literal["text", "pdf"]
+    timeout_seconds: PositiveInt
+    api_max_retries: NonNegativeInt
+    schema_retries: NonNegativeInt
+    fallbacks: Literal["default"] | None
+    fallback_beta: str | None
+    prompt_file: ProjectPath
+    retry_prompt_file: ProjectPath
+
+    @model_validator(mode="after")
+    def _fallback_beta_when_needed(self) -> LLMSettings:
+        if self.fallbacks is not None and self.fallback_beta is None:
+            raise ValueError("fallback_beta is required when fallbacks is set")
+        return self
 
 
 class LoggingSettings(_StrictModel):
@@ -714,6 +730,8 @@ def _input_paths(settings: Settings) -> list[tuple[str, Path, bool]]:
         ("inputs.history.path", i.history.path, False),
         ("inputs.import_template.path", i.import_template.path, False),
         ("inputs.contracts_dir", i.contracts_dir, True),
+        ("llm.prompt_file", settings.llm.prompt_file, False),
+        ("llm.retry_prompt_file", settings.llm.retry_prompt_file, False),
     ]
     items += [(f"inputs.invoice_batches.{name}", p, True) for name, p in i.invoice_batches.items()]
     return items

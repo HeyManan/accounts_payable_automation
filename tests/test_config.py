@@ -156,6 +156,14 @@ def test_load_config_has_no_side_effects_on_outputs(tmp_path: Path) -> None:
         "env_file",
         "llm.model",
         "llm.temperature",
+        "llm.input_mode",
+        "llm.timeout_seconds",
+        "llm.api_max_retries",
+        "llm.schema_retries",
+        "llm.fallbacks",
+        "llm.prompt_file",
+        "llm.retry_prompt_file",
+        "outputs.extract_dir",
         "inputs.master_data.sheets.vendors",
         "inputs.master_data.columns.vendors.phone",
         "inputs.history.columns.bill_history.bill_total",
@@ -318,6 +326,31 @@ def test_rule_change_is_picked_up(tmp_path: Path) -> None:
     assert cfg.rules.po_matching.over_po_tolerance == Decimal("1000.00")
 
 
+def test_invalid_input_mode_is_rejected(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    data["llm"]["input_mode"] = "image"
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write_settings(tmp_path, data), RULES)
+    assert "llm.input_mode" in str(exc.value)
+
+
+def test_fallbacks_need_the_beta(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    data["llm"]["fallback_beta"] = None
+    with pytest.raises(ConfigError, match="fallback_beta is required"):
+        load_config(_write_settings(tmp_path, data), RULES)
+    data["llm"]["fallbacks"] = None
+    assert load_config(_write_settings(tmp_path, data), RULES).settings.llm.fallbacks is None
+
+
+def test_missing_prompt_file_names_the_key(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    data["llm"]["prompt_file"] = "src/ap_automation/prompts/missing.md"
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write_settings(tmp_path, data), RULES)
+    assert "llm.prompt_file" in str(exc.value) and "not found" in str(exc.value)
+
+
 def test_missing_input_file_names_the_key(tmp_path: Path) -> None:
     data = _raw(SETTINGS)
     data["inputs"]["policy"] = "ground_truth/does_not_exist.docx"
@@ -410,6 +443,7 @@ def _setting_tokens() -> set[str]:
     walk(raw["inputs"])
     walk(raw["outputs"])
     values += [raw["env_file"], raw["logging"]["execution_log_file"], raw["llm"]["model"]]
+    values += [Path(raw["llm"][key]).name for key in ("prompt_file", "retry_prompt_file")]
 
     tokens: set[str] = set()
     for value in values:
