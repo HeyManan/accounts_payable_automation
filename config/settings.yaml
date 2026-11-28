@@ -309,3 +309,31 @@ llm:
 logging:
   execution_log_file: execution_log.jsonl   # written inside each run folder
   level: INFO
+
+# Comparing printed payment details with the vendor master (Task 7, BANKCHG). Reading
+# tolerances, not policy: which fields are compared is rules.yaml bank_change.
+payment_details:
+  # Address words treated as the same, after case and punctuation are ignored. Keys may be
+  # several words ("p o box" is "P.O. Box").
+  address_abbreviations:
+    street: st
+    road: rd
+    avenue: ave
+    boulevard: blvd
+    drive: dr
+    court: ct
+    lane: ln
+    place: pl
+    parkway: pkwy
+    highway: hwy
+    suite: ste
+    "p o box": po box
+    north: n
+    south: s
+    east: e
+    west: w
+  # A remit-to that only says the address is on file ("Remit to address on file") is not an
+  # address: the letterhead address is compared instead.
+  remit_on_file_phrases: [on file]
+  # Phone numbers are compared as digits only; this leading country code is dropped.
+  phone_country_code: "1"

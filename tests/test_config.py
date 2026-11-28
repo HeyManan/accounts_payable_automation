@@ -584,3 +584,53 @@ def test_requires_purchase_doc_is_required(tmp_path: Path) -> None:
     _delete(data, "categories.stabilized.requires_purchase_doc")
     with pytest.raises(ConfigError, match="categories.stabilized.requires_purchase_doc"):
         load_config(SETTINGS, _write_rules(tmp_path, data))
+
+
+# ---------------------------------------------------------------------------
+# Task 7: rule check settings
+# ---------------------------------------------------------------------------
+
+
+def test_rule_check_settings_load() -> None:
+    config = load_config(SETTINGS, RULES)
+    r = config.rules
+    assert r.match_issue_exceptions.exception_for("vendor_not_found", None) == "new_vendor"
+    assert r.match_issue_exceptions.exception_for("no_reference", "construction") == "no_po"
+    assert r.match_issue_exceptions.exception_for("no_reference", "stabilized") == "other"
+    assert r.match_issue_exceptions.exception_for("no_reference", None) == "other"
+    assert r.route_priority[0] == "new_vendor" and r.coi.applies_to == "all"
+    assert "email" not in r.bank_change.compare and r.vendors.coding_fields == ["terms"]
+    assert config.settings.payment_details.address_abbreviations["street"] == "st"
+
+
+@pytest.mark.parametrize("key, value, message", [
+    ("match_issue_exceptions.default.line_unmapped", "nope", "not exception_codes keys"),
+    ("match_issue_exceptions.default.not_a_kind", "other", "not matching issue kinds"),
+    ("match_issue_exceptions.by_category.campus", {}, "not categories"),
+    ("route_priority", ["new_vendor", "other"], "every exception_codes key exactly once"),
+    ("bank_change.compare", ["email"], "bank_change.compare.0"),
+    ("coi.applies_to", "some", "coi.applies_to"),
+    ("lien_waiver.required_type_words", [], "at least 1 item"),
+    ("vendors.coding_fields", ["payment_terms"], "not vendor fields"),
+])
+def test_bad_rule_check_settings_are_rejected(
+    tmp_path: Path, key: str, value: Any, message: str
+) -> None:
+    data = _raw(RULES)
+    _set(data, key, value)
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+
+
+def test_every_issue_kind_must_be_mapped(tmp_path: Path) -> None:
+    data = _raw(RULES)
+    del data["match_issue_exceptions"]["default"]["line_unmapped"]
+    with pytest.raises(ConfigError, match=r"missing \['line_unmapped'\]"):
+        load_config(SETTINGS, _write_rules(tmp_path, data))
+
+
+def test_bad_phone_country_code_is_rejected(tmp_path: Path) -> None:
+    data = _raw(SETTINGS)
+    _set(data, "payment_details.phone_country_code", "+1")
+    with pytest.raises(ConfigError, match="digits only"):
+        load_config(_write_settings(tmp_path, data), RULES)
