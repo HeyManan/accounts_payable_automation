@@ -552,6 +552,13 @@ fixtures for every expected value in the task.
   ("..., weekly service and" -> "..., weekly service").
 - A credit memo that prints no original invoice now cannot be coded (hold OTHER), because
   §9 requires the number in the description. This narrows Task 7's #92; recorded as #118.
+- Follow-up after review: that hold was moved out of coding into the rules as its own
+  check, `credit_original_number` (HOLD, OTHER, "credit memo does not name the original
+  invoice (§9)"), so the decision sits with the other policy checks and shows in the
+  exception log like any hold. `credit_original` now only looks up a printed number (INFO
+  when not found) and reports "not checked" when none is printed, so the gap is listed
+  once. Coding keeps its CodingError as a safety net. #92 and #118 were rewritten as the
+  two separate cases; tests cover the hold, the single report and the safety net.
 - The approvals module was kept free of a `coding` import (separate `ApprovalError`) to
   avoid an import cycle.
 - Review of the first test draft: one approval assertion relied on conditional-expression

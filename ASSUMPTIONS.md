@@ -721,11 +721,17 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     or `post_to_open` (pass). A date in no period on the Periods tab, or a date outside an
     open period when there is not exactly one open period, always holds.
 
-92. **A credit's original invoice.** The credit's `original_invoice_ref` is looked up among
-    all of the vendor's earlier bills (history, ledger, run), comparing letters and digits
-    only, case ignored. Not found, or not printed, is INFO "original invoice not found".
-    The credit is still entered, and §13 routes credits to AP Manager review anyway. Task 8's
-    duplicate key may replace this comparison.
+92. **A credit's original invoice: two separate cases (updated in Task 9).**
+    - **No original invoice number printed → HOLD, OTHER.** Check `credit_original_number`:
+      "credit memo does not name the original invoice (§9)". §9 says a credit is coded like
+      the original bill and its description references the original invoice number, so
+      without the number neither can be done. The lookup check below then reports "not
+      checked", so the gap is listed once.
+    - **Original number printed but not found → INFO, entered.** Check `credit_original`
+      looks the printed `original_invoice_ref` up among all of the vendor's earlier bills
+      (history, ledger, run), comparing letters and digits only, case ignored. Not found is
+      INFO "original invoice not found"; the credit is still entered, and §13 routes credits
+      to AP Manager review anyway. Task 8's duplicate key may replace this comparison.
 
 93. **Documents that are not bills get two checks only.** A document of type `other` (e.g.
     a standalone lien waiver) gets the extraction and document type checks, held OTHER
@@ -915,11 +921,13 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
      from the GL_Entrata account names, which overlap ("Pool & Spa Service" and "Pool & Spa
      Repairs").
 
-118. **A credit memo must print its original invoice number.** §9: "Reference the original
-     invoice number in the description." A credit without one cannot be coded and is held
-     OTHER. This narrows #92, which entered such a credit with an INFO note; a credit whose
-     printed original is simply not found in the history is still entered with that INFO.
-     A credit memo whose total is not negative cannot be coded: signs are never flipped.
+118. **Credit memos in coding.** The two cases of #92 are decided by the rules (Task 7),
+     not by coding: no original invoice number printed → held OTHER by
+     `credit_original_number`; a printed number not found in the history → INFO, entered,
+     and the description names the printed number. Coding keeps a `CodingError` for a
+     credit with no original number only as a safety net, in case it is called on a
+     document the rules did not pass. A credit memo whose total is not negative cannot be
+     coded: signs are never flipped.
 
 119. **Pay applications.** Gross = work completed this period, which must equal the sum of
      the continuation sheet lines. Retainage = gross × retainage % / 100 (#16), rounded, and

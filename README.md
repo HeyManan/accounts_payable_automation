@@ -436,7 +436,8 @@ and posting dates Task 9, the decision Task 11.
 | `service_fee` | §6 | OTHER: total ≠ monthly fee, or a fee component billed wrong | `rules.yaml po_matching.service_agreement_fee_tolerance` |
 | `bill_date_period` | §7 | OTHER: Future period (per `future_dated_action`), or no period on the Periods tab | `rules.yaml periods` |
 | `vendor_coding_data` | §7 | OTHER: a vendor field coding needs is blank (terms) | `rules.yaml vendors.coding_fields` |
-| `credit_original` | §9 | INFO "original invoice not found" | |
+| `credit_original_number` | §9 | OTHER: a credit memo that does not name the original invoice | |
+| `credit_original` | §9 | INFO "original invoice not found" (a printed number not in the history; still entered) | |
 
 **Matching issues.** `match_issue_exceptions.default` maps every Task 6 issue kind to an
 exception key. `by_category` overrides it for the known category, or the *likely* one when
@@ -592,8 +593,9 @@ SUPDOC_ID is the file name without its extension. Dates stay `date` objects;
 description names the original invoice (`{original_invoice}`). Text over
 `coding.max_text_length` (80) is shortened at a word boundary in `{item}`, then
 `{project_name}`, then `{vendor_short}`; numbers and identifiers are never cut, and if it
-still does not fit coding raises. A placeholder with no value (a credit that prints no
-original invoice) raises too.
+still does not fit coding raises. A placeholder with no value raises too. (A credit that
+prints no original invoice is held earlier by the rules check `credit_original_number`;
+coding raises for it only as a safety net.)
 
 **Validation before returning.** Lines add up to the amount owed or credited; ACCT_NO is
 on GL_Intacct and never forbidden (`gl.forbidden_accounts`); TASK_ID has a COST_TYPE_ID
