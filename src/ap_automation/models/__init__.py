@@ -50,6 +50,7 @@ from ap_automation.models.results import (
     Ledger,
     LedgerRecord,
     LineMatch,
+    MatchIssue,
     MatchResult,
 )
 from ap_automation.models.types import (
@@ -62,6 +63,7 @@ from ap_automation.models.types import (
     ExtractionModel,
     Fraction,
     Last4,
+    MatchIssueKind,
     Money,
     Number,
     Percent,
@@ -102,6 +104,8 @@ __all__ = [
     "Ledger",
     "LedgerRecord",
     "LineMatch",
+    "MatchIssue",
+    "MatchIssueKind",
     "MatchResult",
     "Money",
     "Number",

@@ -16,7 +16,9 @@ from ap_automation.models.types import (
     Confidence,
     DataModel,
     DecisionStatus,
+    MatchIssueKind,
     Money,
+    Number,
     PurchaseDocType,
     Severity,
     Sha256,
@@ -35,7 +37,21 @@ class LineMatch(DataModel):
     purchase_doc_line_no: PositiveInt | None = None
     cost_code: str | None = None
     cost_type: str | None = None
+    # Task 6: the change order in the subcontract's log that this pay application line bills
+    # (e.g. "CO2" for "Change Order 2: ..."). Task 7 checks whether it is executed.
+    change_order_id: str | None = None
     basis: str  # why this line was mapped here (or why it could not be)
+
+
+class MatchIssue(DataModel):
+    """One thing matching found wrong or could not determine (Task 6).
+
+    `kind` is from a fixed internal list; `message` is plain English with the values involved.
+    Matching assigns no exception code or route: the rules (Task 7) do.
+    """
+
+    kind: MatchIssueKind
+    message: str
 
 
 class MatchResult(DataModel):
@@ -45,14 +61,21 @@ class MatchResult(DataModel):
     None means "not determined"; the rules then hold the document.
     `likely_purchase_doc_no` is only a hint for the exception log (Policy §6); it is never
     used for coding.
+
+    `purchase_doc_no` is set only for an active (usable) index entry. `reference_no` is the
+    number pulled out of the printed reference, whether or not it is an indexed document
+    (e.g. "OF-2024-0332" from "Order Form OF-2024-0332").
     """
 
     vendor_id: str | None = None
     vendor_match_method: VendorMatchMethod
+    vendor_match_score: Number | None = None  # 0-100 name similarity to the chosen vendor
     vendor_match_note: str | None = None
+    reference_no: str | None = None
     purchase_doc_no: str | None = None
     purchase_doc_type: PurchaseDocType | None = None
     likely_purchase_doc_no: str | None = None
+    likely_purchase_doc_reason: str | None = None  # why it was suggested (exception log only)
     project_id: str | None = None
     category: Category | None = None
     system: str | None = None
@@ -62,7 +85,12 @@ class MatchResult(DataModel):
     bill_to_valid: bool | None = None
     bill_to_corrected_from: str | None = None  # set when posted to a different entity
     line_matches: list[LineMatch] = Field(default_factory=list)
-    issues: list[str] = Field(default_factory=list)
+    issues: list[MatchIssue] = Field(default_factory=list)
+
+    @property
+    def issue_kinds(self) -> list[str]:
+        """The kinds of the issues, in order, without repeats."""
+        return list(dict.fromkeys(i.kind for i in self.issues))
 
     @model_validator(mode="after")
     def _vendor_method_consistent(self) -> MatchResult:
