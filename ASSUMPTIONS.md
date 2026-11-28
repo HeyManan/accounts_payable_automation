@@ -3,6 +3,24 @@
 Interpretation choices made where the policy, brief or data left room. "Policy ยงN" refers to
 `AP_Coding_Rules_and_Approval_Matrix.docx`. Each entry names the task that added it.
 
+## Read this first
+
+The decisions that change results on the invoices. Each points to its numbered entry below.
+
+- **#1** "Exceeds" means strictly greater: exactly $500.00 over a PO, or exactly $100,000 gross, does not trigger.
+- **#2** The VP Construction threshold is tested on gross work before retainage (pay applications), else the total with tax.
+- **#8, #83** A bill addressed to the wrong Hillpointe entity is entered to the right one with an INFO row, only when a PO, subcontract or service agreement identifies the project. Otherwise it is held OTHER.
+- **#27** BANKCHG compares remit address, phone and bank last 4 only. An email on the invoice is never compared, because the vendor master has no email column.
+- **#43** A bill dated in a Future period is held OTHER by default (`periods.future_dated_action: hold`), not posted to the open period.
+- **#80, #81** Without a PO, the vendor's other POs and bill history, or else the bill-to, decide NOPO or OTHER (routing only). If neither tells the category, it is OTHER (0004).
+- **#84** The COI is checked on every bill (`coi.applies_to: all`). The lien waiver is checked on pay applications only.
+- **#99** Same vendor and same digits in the invoice number, but a different amount: held OTHER "possible duplicate", not DUP.
+- **#103** A revision of an entered invoice is DUP for the AP Manager. A revision of a held or unseen invoice is checked as a new document.
+- **#113** Shared software (LedgerLoop): the subscription is split per the Allocation_Table, one-time services go 100% to HCM 65010.
+- **#115** The Entrata post month follows the Sage Intacct periods, because the master data has no Entrata periods.
+- **#143, #144** A scanned PDF is read but held OTHER for a person to compare. A non-PDF, empty, damaged or password-protected file is held OTHER, not skipped.
+- **#149** Documents are processed in file-name order, so in-run PO balances (0001's OVERPO amount) depend on it. Which documents are held does not.
+
 ## Configuration (Task 1)
 
 1. **"Exceeds" means strictly greater than.** Approval thresholds (ยง13: "exceeds $100,000",
@@ -1130,24 +1148,6 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      ledger is renamed, never deleted. The PO index (`reference/`) is not reset either: it
      is derived data and is synced at the start of every run anyway.
 
-## Submission and live-session readiness (Task 12)
-
-142. **The hardcoded-values test checks only values that matter.** `tests/test_hardcoded_values.py`
-     (it replaces the Task 1 scanner in `test_config.py`) flags a literal in `src/` only when it is
-     a folder or file name or a sheet name from `settings.yaml`, a dollar threshold or tolerance
-     from `rules.yaml` (as a number, `"500.00"` or `"$100,000"` in text), a date or period
-     (`10/01/2026`, `2026-10-01`, `October 2026`, `date(2026, 10, 1)`), an exception code (the
-     whole literal), or a GL account, entity or vendor ID from `rules.yaml` and the master data
-     workbook. Encodings, separators, date format strings, column headers, run id templates
-     and ordinary words are allowed. Exception codes match only as a whole literal, because
-     several are also words in reasons: matching them as words would flag "COI expired" in
-     `rules.py` and "held (OTHER)" in the CLI help. The old scanner took every string under
-     `inputs` and `outputs` as a token, which forced three workarounds: the "withhold
-     retainage" keyword (#50, reverted to `retainage`), the separate `reports` section, and
-     `ap-extract` reading its timestamp format from settings. The last two were left as they
-     are, because moving them would not be simpler. Planted-value tests prove the scanner still
-     catches a path, a file name, a sheet, a threshold (string, number and message), an
-     exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
 149. **Documents are processed in file-name order, and each entered document counts for the
      ones after it (recorded in Task 13; built in Task 11).** `inbox_files` sorts the inbox
      by file name, and the pipeline decides one document at a time in that order. Each
@@ -1172,6 +1172,24 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      for example, a credit that brings an invoice back within the tolerance, or two copies
      of one invoice in one inbox (the first is entered, the second is DUP).
 
+## Submission and live-session readiness (Task 12)
+
+142. **The hardcoded-values test checks only values that matter.** `tests/test_hardcoded_values.py`
+     (it replaces the Task 1 scanner in `test_config.py`) flags a literal in `src/` only when it is
+     a folder or file name or a sheet name from `settings.yaml`, a dollar threshold or tolerance
+     from `rules.yaml` (as a number, `"500.00"` or `"$100,000"` in text), a date or period
+     (`10/01/2026`, `2026-10-01`, `October 2026`, `date(2026, 10, 1)`), an exception code (the
+     whole literal), or a GL account, entity or vendor ID from `rules.yaml` and the master data
+     workbook. Encodings, separators, date format strings, column headers, run id templates
+     and ordinary words are allowed. Exception codes match only as a whole literal, because
+     several are also words in reasons: matching them as words would flag "COI expired" in
+     `rules.py` and "held (OTHER)" in the CLI help. The old scanner took every string under
+     `inputs` and `outputs` as a token, which forced three workarounds: the "withhold
+     retainage" keyword (#50, reverted to `retainage`), the separate `reports` section, and
+     `ap-extract` reading its timestamp format from settings. The last two were left as they
+     are, because moving them would not be simpler. Planted-value tests prove the scanner still
+     catches a path, a file name, a sheet, a threshold (string, number and message), an
+     exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
      call, and that it allows the generic strings above.
 
 143. **A scanned PDF is sent as a PDF and held for a person to compare (Task 12).** A PDF
