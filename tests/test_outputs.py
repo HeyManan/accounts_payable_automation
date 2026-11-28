@@ -89,9 +89,13 @@ def decide(names: list[str], ref: ReferenceData, index: PurchaseDocIndex,
 
 @pytest.fixture(scope="module")
 def decisions(ref, index, config) -> dict[str, Decision]:
-    got = decide(NAMES, ref, index, config)
-    assert [n for n in NAMES if got[n].status == "ENTERED"] == ENTERED
-    return got
+    return decide(NAMES, ref, index, config)
+
+
+def test_fixture_decisions_enter_the_expected_documents(decisions) -> None:
+    """Today's result on the fixtures (kept out of the fixture, so that a rule change fails
+    only the tests that pin a value, not every writer test)."""
+    assert [n for n in NAMES if decisions[n].status == "ENTERED"] == ENTERED
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
