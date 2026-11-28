@@ -277,6 +277,10 @@ outputs:
   runs_dir: runs              # one subfolder per run: import file, handoff, exception log, execution log
   state_dir: state            # persistent record of what has been entered
   ledger_file: ledger.json    # inside state_dir
+  # reset_ledger renames the old ledger to this name in state_dir (never deletes it).
+  # {stem} / {suffix}: the ledger file name's parts; {timestamp}: the reset time (UTC).
+  ledger_backup_name: "{stem}.{timestamp}.bak{suffix}"
+  ledger_backup_timestamp: "%Y%m%dT%H%M%S%fZ"
   reference_dir: reference    # derived reference data (e.g. PO index)
   po_index_file: po_index.json   # inside reference_dir; rebuilt from contracts_dir on every run
   cache_dir: cache            # LLM extraction cache: one JSON per (file, model, prompt, mode, schema)
