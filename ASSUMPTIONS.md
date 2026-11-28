@@ -759,3 +759,98 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     the bill history plus bills added with `plus()`. `from_invoice` turns an entered
     document into a bill (printed total, negative for credits). Task 8 adds the ledger
     behind the same interface.
+
+## Duplicates and ledger (Task 8)
+
+98. **The invoice number key.** Upper case, every `duplicates.invoice_number.separators`
+    character removed (`" "` covers any whitespace), and `generic_prefixes` dropped from the
+    start, longest first and repeatedly ("Invoice No. 123" → `123`). A prefix is dropped
+    only when a separator or a digit follows it and something is left, so `NOVA-12` and
+    `INVENTORY-7` keep their letters and `INV` alone stays `INV`. Keys are recomputed from
+    the printed number (`invoice_no_raw`) with the current rules every run; the stored
+    `invoice_key` is the key at the time and is used only when no printed number was kept.
+    `NO` is quoted in `rules.yaml` because YAML reads a bare NO as false.
+
+99. **Numeric core.** Digits only, leading zeros dropped. It is compared only when the keys
+    differ, for the same vendor. The same amount is DUP (confidence high). A different
+    amount is held OTHER "possible duplicate of X" for the AP Manager, with confidence
+    medium, because the policy does not say what to do with near-matches and §1 says hold
+    rather than guess. A credit memo and a bill are never compared by numeric core (a credit
+    "CM-604102" against invoice "604102" is not a resend). The exact key is compared
+    whatever the document type.
+
+100. **Same file is a duplicate.** A document whose SHA-256 equals that of an entered
+     document (ledger or this run) is DUP whatever vendor or number was read, even when the
+     vendor is not identified. APINBOX_0019 has the same bytes as 0003.
+
+101. **Merged vendors are in `rules.yaml` (as the task asked), checked against the
+     workbook.** The vendor master only has the note "Merged into V1002". `vendors.merged_into`
+     maps V1092 → V1002. When the duplicate sources are built, each retired ID must be on
+     the Vendors tab and not Active and each surviving ID Active, or the run stops naming
+     the key. Chains are followed (A → B → C); a cycle fails at config load. The check sits
+     in `core/dedupe.py` so the Task 3 loader is unchanged. The mapping is used for
+     duplicates and prior billings only; matching still never chooses an inactive vendor.
+
+102. **Every bill history row counts as entered**, whatever its status (Paid, Posted): it is
+     in Sage Intacct or Entrata. The history keeps one row per bill, so it has no HELD rows.
+
+103. **Revisions.** A document is a revision when `revised` is true or `replaces_invoice_no`
+     is printed. Stamps are never used (REVISED is in the title; a REPRINT or PAST DUE copy
+     is a plain resend). Its original is `replaces_invoice_no`, and its own number is
+     checked too. If either is entered for the vendor → DUP (high, AP Manager): "revision of
+     an invoice already entered ...; AP Manager to decide whether an adjustment is needed",
+     with both amounts and the difference when they differ. If only held or never seen →
+     not a duplicate; every other check runs (§10, §11). A revision whose original matches
+     only by numeric core is OTHER "possible duplicate" (medium) whatever the amounts,
+     because a revision is expected to change the amount.
+
+104. **"Previously held" note.** A held earlier document is the same document when it has
+     the same SHA-256, or the same vendor (after merges) and key. When either vendor is
+     unknown (a NEWVEND hold), the same normalized printed name and key count, so a resend
+     after the vendor is set up is recognised. The note is an INFO result (no exception
+     key): "previously held in run R1 for NOPO and in run R2 for NOPO", with the codes as
+     they were recorded (`hold_codes`). Documents held earlier in the same run are noted
+     too ("earlier in this run (R2)"). A document with no vendor or no number is "not
+     checked" (matching or extraction holds it), except for the same-file DUP and the note.
+
+105. **A document's own earlier entry is not counted against it.** `for_document(invoice,
+     match)` leaves out entries with the same vendor and key (or the key a revision
+     replaces) from the billings the Task 7 checks see. Those documents are DUP anyway, so
+     a resend gets one clear reason (DUP) instead of DUP plus an OVERPO or previous
+     certificates mismatch caused by itself. No document that is not a duplicate is
+     affected.
+
+106. **Each entered bill is counted once** in the prior billings: for a vendor and key, the
+     first of history, ledger, this run wins. This covers a bill that is in the history and
+     was also entered by the tool, and a key with two ENTERED records. HELD records are never
+     billings.
+
+107. **Fields added to the ledger models (all optional).** `LedgerRecord.doc_type`,
+     `gross_amount`, `retainage`, `billed_against` (new model `LedgerBilling`: document
+     number + net amount), `hold_codes`. `amount` stays the bill total (net of retainage,
+     negative for a credit). For a pay application `gross_amount` is the work completed
+     this period and `retainage` the retainage withheld this period, negative, as in the
+     bill history (148,500 − 14,850 = 133,650 on 0003). An ENTERED record must have
+     `billed_against` adding up to `amount`, gross + retainage = amount, and no hold codes.
+     A HELD record keeps the printed values unchecked. Today a document bills at most one
+     purchase document; the list allows a split later. `PriorBill` gained optional
+     `gross_amount`, `retainage`, `record_id`, `run_id` and `supdoc_id` for the reasons.
+
+108. **The ledger file.** JSON of the `Ledger` model. Each append rewrites the whole file
+     atomically (temp file in the same folder, fsync, rename) with the earlier records copied
+     unchanged: append-only in content, atomic on disk. A missing file is an empty ledger;
+     an unreadable one stops the run and is left as it is. `reset_ledger` renames the file
+     to `outputs.ledger_backup_name` with a UTC timestamp (`ledger_backup_timestamp`,
+     microseconds included) in the same folder, and refuses to overwrite an existing backup.
+     The backup name and format are in `settings.yaml` because they are file names.
+
+109. **The in-run list holds every decided document, entered and held**, as the same
+     `LedgerRecord`s the pipeline will append at the end. So a document that appears twice
+     in one inbox is DUP the second time if the first was entered, and gets the
+     "previously held" note if it was held. The run's records reach the ledger only after
+     the outputs are saved (Task 11).
+
+110. **The duplicate check runs next to `run_checks`, not inside it.** The pipeline adds the
+     `duplicate` CheckResult to the Task 7 results before `summarize`. DUP sorts by
+     `route_priority` like any other code. Task 7's credit memo lookup (`credit_original`)
+     still compares letters and digits; it was not switched to the new key.
