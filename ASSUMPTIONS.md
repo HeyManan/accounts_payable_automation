@@ -250,7 +250,7 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
 42. **Allocation % may be text.** "40%" is read as 0.40. A number is read as the fraction
     Excel stores (0.4).
 
-43. **Bills dated in a Future period are held by default (decided in Task 3, built in Task 9).**
+43. **Bills dated in a Future period are held by default (decided in Task 3, built in Tasks 7 and 9).**
     The loader itself only gives `period_status(date)` and `first_day_of_open_period()`
     (09/30/2026 is Closed; the open period starts 10/01/2026). Choosing GL_POSTING_DATE is
     coding (Task 9). It follows `rules.yaml periods.future_dated_action`:
@@ -734,7 +734,7 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
       looks the printed `original_invoice_ref` up among all of the vendor's earlier bills
       (history, ledger, run), comparing letters and digits only, case ignored. Not found is
       INFO "original invoice not found"; the credit is still entered, and ยง13 routes credits
-      to AP Manager review anyway. Task 8's duplicate key may replace this comparison.
+      to AP Manager review anyway.
 
 93. **Documents that are not bills get two checks only.** A document of type `other` (e.g.
     a standalone lien waiver) gets the extraction and document type checks, held OTHER
@@ -1213,8 +1213,12 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      `tests/test_evidence.py` then fails, and the fixtures, cache and evidence must be
      regenerated together (README, For developers). `runs/`, `state/` and `reference/`
      stay git-ignored. The evidence folders are copies of real runs, made on a clean tree
-     (`git_dirty: false` in each manifest). Their manifests and logs contain this
-     machine's absolute paths, as any run's do.
+     (`git_dirty: false` in each manifest). They were regenerated after #147, at the
+     commit that made output paths relative (each manifest's `git_commit`), so they name
+     only paths relative to the project root. Their CSVs are identical to the earlier
+     evidence apart from run IDs. No code or config that affects a run has changed since:
+     `tests/test_evidence.py` replays the three runs from `cache/` and matches all 12 CSVs,
+     and `tests/test_relative_paths.py` finds no absolute path in them.
 
 147. **Outputs name paths relative to the project root.** Manifests, execution logs and
      reports never contain an absolute machine path, so the evidence can be shared as is.
