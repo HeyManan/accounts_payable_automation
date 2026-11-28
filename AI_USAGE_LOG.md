@@ -513,3 +513,52 @@ Batch 02 against a ledger in tmp_path. Writing the ledger during a run is Task 1
 - Not done here: a CLI command for resetting the ledger (README shows a one-line Python
   call, as for the PO index). Running that call against the real `state/` folder was
   blocked by the permission check; the reset is covered by tests on a tmp ledger.
+
+---
+
+## Task 9: Coding and approvals (2026-11-27)
+
+**Task.** Build `core/coding.py` (Intacct bill lines and Entrata handoff rows for a
+document that passed every check, with header dates, terms, descriptions and validation)
+and `core/approvals.py` (the §13 approval matrix). No LLM; coding never decides holds and
+raises `CodingError` when a document cannot be coded safely. Tests on the committed
+fixtures for every expected value in the task.
+
+**What the AI did.**
+- Read CLAUDE.md, README, ASSUMPTIONS, the config, models, reference lookups, PO index,
+  matching and rules code, then dumped the master data workbook, the import template
+  (Field_Guide, Example_Completed, Entrata_Handoff), the policy and the brief, and printed
+  every relevant fixture with its match result and the purchase documents' lines before
+  designing anything.
+- Printed the literal scanner's token set first, so reasons name master data columns and
+  template fields through config (`_column`, `field.upper()`) rather than literals.
+- Added `rules.yaml coding` (term days, shared software vendor types, one-time service
+  keywords, Entrata GL keyword map) and `settings.yaml coding` (DOC_TYPE values, date
+  format, 80-character limit, description and memo templates, approver text), validated
+  in `config.py`: template placeholders must be known names, description keys must be
+  categories and coded document kinds, terms and Entrata GLs unique.
+- Wrote approvals first (no dependency on coding: it raises `ApprovalError`), then coding:
+  dates and terms, tax and allocation splits with the rounding difference where the policy
+  puts it, the four line builders, Entrata rows, validation and the log event.
+- Ran coding over all 20 fixtures as a script before writing tests. Every value the task
+  lists matched on that first run (0002 allocation, 0003 retainage, 0005 Net 15, 0008 and
+  0006 Entrata rows, 0010 tax split, 0011 adjustment, 0014 / 0016 / 0018). 95 new tests
+  (`tests/test_coding.py`, `tests/test_approvals.py`).
+
+**What was corrected or decided along the way.**
+- Long memos: shortening the whole text would cut the tax amount off the end ("... incl.
+  tax"). Shortening was limited to free-text placeholders (`{item}`, then the project and
+  vendor names), so numbers and identifiers are never cut; trailing stopwords are dropped
+  ("..., weekly service and" -> "..., weekly service").
+- A credit memo that prints no original invoice now cannot be coded (hold OTHER), because
+  §9 requires the number in the description. This narrows Task 7's #92; recorded as #118.
+- The approvals module was kept free of a `coding` import (separate `ApprovalError`) to
+  avoid an import cycle.
+- Review of the first test draft: one approval assertion relied on conditional-expression
+  precedence and one "never forbidden" assertion checked only two literal prefixes. Both
+  were rewritten (explicit parentheses; `is_gl_valid` against the master data).
+- An `import string` placed inside a function in `config.py` was moved to the top.
+- Decisions recorded in ASSUMPTIONS #111-123: summing per PO line, taxable-line rule, the
+  one-time rule only for shared software, Entrata post month from the Intacct periods, the
+  Entrata GL from the agreement text only, pay application checks, text templates in
+  settings, approver joining on the Entrata row.
