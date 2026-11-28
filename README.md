@@ -39,7 +39,7 @@ entered twice.
 
 | Deliverable | Where |
 |---|---|
-| Import file (Sage Intacct template) and Entrata handoff | [`evidence/20261128T154043Z_batch01/`](evidence/20261128T154043Z_batch01/): `intacct_import.csv`, `entrata_handoff.csv` (both also in `ap_import.xlsx`) |
+| Import file (Sage Intacct template) and Entrata handoff | [`evidence/20261128T162504Z_batch01/`](evidence/20261128T162504Z_batch01/): `intacct_import.csv`, `entrata_handoff.csv` (both also in `ap_import.xlsx`) |
 | Exception log, with the approvers of every bill entered | the same folder: `exception_log.csv`, `approvals.csv` |
 | Rerun evidence, duplicate logic, where the record lives | [`evidence/`](evidence/README.md): the Batch 01 rerun and Batch 02 runs, ledger snapshots |
 | The workflow: prompts, code, configuration, README | `src/` (prompts in `src/ap_automation/prompts/`), `config/`, this README |
@@ -86,7 +86,7 @@ start time). To check one run (here the rerun; `NEW` is the folder the run print
 ```bash
 NEW=runs/<run id>_batch01_rerun
 for f in intacct_import entrata_handoff exception_log approvals; do
-  diff <(sed -E 's/[0-9]{8}T[0-9]{6}Z_[a-z0-9_]+/RUN/g' evidence/20261128T154046Z_batch01_rerun/$f.csv) \
+  diff <(sed -E 's/[0-9]{8}T[0-9]{6}Z_[a-z0-9_]+/RUN/g' evidence/20261128T162507Z_batch01_rerun/$f.csv) \
        <(sed -E 's/[0-9]{8}T[0-9]{6}Z_[a-z0-9_]+/RUN/g' $NEW/$f.csv) && echo "$f: same"
 done
 ```

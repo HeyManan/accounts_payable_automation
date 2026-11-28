@@ -1,11 +1,11 @@
 {
-  "run_id": "20261128T154048Z_batch02",
+  "run_id": "20261128T162509Z_batch02",
   "label": "batch02",
   "status": "completed",
   "error": null,
-  "started_at": "2026-11-28T15:40:48.445676Z",
-  "finished_at": "2026-11-28T15:40:48.693300Z",
-  "inbox": "/Users/manan/Documents/Code/accounts_payable_automation/input_batches/Invoice_Batch_02_Rerun",
+  "started_at": "2026-11-28T16:25:09.538212Z",
+  "finished_at": "2026-11-28T16:25:09.829577Z",
+  "inbox": "input_batches/Invoice_Batch_02_Rerun",
   "offline": true,
   "inputs": [
     {
@@ -36,9 +36,9 @@
   ],
   "skipped_files": [],
   "config": {
-    "settings_file": "/Users/manan/Documents/Code/accounts_payable_automation/config/settings.yaml",
+    "settings_file": "config/settings.yaml",
     "settings_sha256": "fd7f6ef62dbe33d0bc4fa04d26c6fae215190c24d492919253614e2590587eea",
-    "rules_file": "/Users/manan/Documents/Code/accounts_payable_automation/config/rules.yaml",
+    "rules_file": "config/rules.yaml",
     "rules_sha256": "772744448e836db1933c8f084320a27a2b834ecadfbecd5f71973c1e6dcccf9b",
     "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
     "prompt_files": {
@@ -50,7 +50,7 @@
   "input_mode": "text",
   "code_version": {
     "package_version": "0.1.0",
-    "git_commit": "a60cd72a30b2763b67827c3dc9027c451e63a1a1",
+    "git_commit": "4683daced48f4d1debf21e1d262ecdaf035cb4a4",
     "git_dirty": false
   },
   "reference_warnings": 1,
@@ -89,7 +89,7 @@
     "cache_creation_input_tokens": 0
   },
   "ledger": {
-    "path": "/Users/manan/Documents/Code/accounts_payable_automation/state/ledger.json",
+    "path": "state/ledger.json",
     "records_before": 30,
     "records_added": 5,
     "entered_added": 2,

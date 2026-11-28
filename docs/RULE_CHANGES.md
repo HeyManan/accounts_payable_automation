@@ -28,7 +28,7 @@ the effect against a run with the committed config. The tests never touch the re
    ```bash
    ap-reset-state --confirm                  # the ledger is renamed to a backup, not deleted
    ap-run --inbox input_batches/Invoice_Batch_01 --label batch01_newrule --offline
-   diff evidence/20261128T154043Z_batch01/exception_log.csv runs/*_batch01_newrule/exception_log.csv
+   diff evidence/20261128T162504Z_batch01/exception_log.csv runs/*_batch01_newrule/exception_log.csv
    ```
    A new inbox needs no reset: `ap-run --inbox path/to/new_batch` applies the new rule.
 4. **About `pytest` after a change.** The tests pin the *committed* policy: the expected

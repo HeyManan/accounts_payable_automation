@@ -1,11 +1,11 @@
 {
-  "run_id": "20261128T154043Z_batch01",
-  "label": "batch01",
+  "run_id": "20261128T162507Z_batch01_rerun",
+  "label": "batch01_rerun",
   "status": "completed",
   "error": null,
-  "started_at": "2026-11-28T15:40:43.714860Z",
-  "finished_at": "2026-11-28T15:40:44.372433Z",
-  "inbox": "/Users/manan/Documents/Code/accounts_payable_automation/input_batches/Invoice_Batch_01",
+  "started_at": "2026-11-28T16:25:07.046452Z",
+  "finished_at": "2026-11-28T16:25:07.834918Z",
+  "inbox": "input_batches/Invoice_Batch_01",
   "offline": true,
   "inputs": [
     {
@@ -86,9 +86,9 @@
   ],
   "skipped_files": [],
   "config": {
-    "settings_file": "/Users/manan/Documents/Code/accounts_payable_automation/config/settings.yaml",
+    "settings_file": "config/settings.yaml",
     "settings_sha256": "fd7f6ef62dbe33d0bc4fa04d26c6fae215190c24d492919253614e2590587eea",
-    "rules_file": "/Users/manan/Documents/Code/accounts_payable_automation/config/rules.yaml",
+    "rules_file": "config/rules.yaml",
     "rules_sha256": "772744448e836db1933c8f084320a27a2b834ecadfbecd5f71973c1e6dcccf9b",
     "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
     "prompt_files": {
@@ -100,7 +100,7 @@
   "input_mode": "text",
   "code_version": {
     "package_version": "0.1.0",
-    "git_commit": "a60cd72a30b2763b67827c3dc9027c451e63a1a1",
+    "git_commit": "4683daced48f4d1debf21e1d262ecdaf035cb4a4",
     "git_dirty": false
   },
   "reference_warnings": 1,
@@ -114,16 +114,16 @@
   "po_index_warnings": 0,
   "counts": {
     "documents": 15,
-    "entered": 7,
-    "held": 8,
-    "intacct_bills": 6,
-    "intacct_lines": 11,
-    "entrata_documents": 1,
-    "entrata_rows": 1,
+    "entered": 0,
+    "held": 15,
+    "intacct_bills": 0,
+    "intacct_lines": 0,
+    "entrata_documents": 0,
+    "entrata_rows": 0,
     "held_by_code": {
       "NEWVEND": 1,
       "BANKCHG": 1,
-      "DUP": 2,
+      "DUP": 9,
       "NOPO": 1,
       "UNAPPCO": 1,
       "LIEN": 2,
@@ -131,9 +131,9 @@
       "OVERPO": 1,
       "OTHER": 1
     },
-    "duplicates": 2,
-    "info_notes": 1,
-    "info_rows": 1,
+    "duplicates": 9,
+    "info_notes": 7,
+    "info_rows": 0,
     "processing_errors": 0
   },
   "llm": {
@@ -147,11 +147,11 @@
     "cache_creation_input_tokens": 0
   },
   "ledger": {
-    "path": "/Users/manan/Documents/Code/accounts_payable_automation/state/ledger.json",
-    "records_before": 0,
+    "path": "state/ledger.json",
+    "records_before": 15,
     "records_added": 15,
-    "entered_added": 7,
-    "held_added": 8
+    "entered_added": 0,
+    "held_added": 15
   },
   "files": [
     "intacct_import.csv",

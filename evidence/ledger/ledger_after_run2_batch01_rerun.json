@@ -23,11 +23,11 @@
       "hold_codes": [
         "OVERPO"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0001",
       "source_file": "APINBOX_0001.pdf",
       "source_sha256": "2d1d2e3f6a01d415c4f02d5b2e4e52ac455b82d52a001b44eb69e1b7564a68de",
-      "recorded_at": "2026-11-28T15:40:43.772601Z"
+      "recorded_at": "2026-11-28T16:25:04.606541Z"
     },
     {
       "vendor_id": "V1008",
@@ -43,11 +43,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0002",
       "source_file": "APINBOX_0002.pdf",
       "source_sha256": "cb72ab9cd51347f10ba33663e165f20583e483ad5e97dc4941ea3b1a5813d5f9",
-      "recorded_at": "2026-11-28T15:40:43.804838Z"
+      "recorded_at": "2026-11-28T16:25:04.649439Z"
     },
     {
       "vendor_id": "V1001",
@@ -68,11 +68,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0003",
       "source_file": "APINBOX_0003.pdf",
       "source_sha256": "1f9cf96d1d73534d6330008eea2dcca85b721fea94d6fa5f8315604ccb5fbec9",
-      "recorded_at": "2026-11-28T15:40:43.845902Z"
+      "recorded_at": "2026-11-28T16:25:04.700144Z"
     },
     {
       "vendor_id": null,
@@ -94,11 +94,11 @@
         "NEWVEND",
         "OTHER"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0004",
       "source_file": "APINBOX_0004.pdf",
       "source_sha256": "1faca8cf6b44f6ebe30e644bbf46419b8174b6e60aa73993797b4f34e8ad8f1f",
-      "recorded_at": "2026-11-28T15:40:43.893333Z"
+      "recorded_at": "2026-11-28T16:25:04.754385Z"
     },
     {
       "vendor_id": "V1003",
@@ -119,11 +119,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0005",
       "source_file": "APINBOX_0005.pdf",
       "source_sha256": "4a664b7455bd54e486d58bfb9115cd385d18f312750d7bb1de30553290a72765",
-      "recorded_at": "2026-11-28T15:40:43.941260Z"
+      "recorded_at": "2026-11-28T16:25:04.811663Z"
     },
     {
       "vendor_id": "V1011",
@@ -148,11 +148,11 @@
       "hold_codes": [
         "BANKCHG"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0006",
       "source_file": "APINBOX_0006.pdf",
       "source_sha256": "499e7730f273c80b02d5da40691f5dc8ead9e605ea2eeb70a7218d1d5f53543e",
-      "recorded_at": "2026-11-28T15:40:43.990889Z"
+      "recorded_at": "2026-11-28T16:25:04.868674Z"
     },
     {
       "vendor_id": "V1007",
@@ -177,11 +177,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0007",
       "source_file": "APINBOX_0007.pdf",
       "source_sha256": "cf75763e75d1a06065f768ab56e537d8c3d2f3c7267f0a3f9231e1169ff6835a",
-      "recorded_at": "2026-11-28T15:40:44.044933Z"
+      "recorded_at": "2026-11-28T16:25:04.930594Z"
     },
     {
       "vendor_id": "V1012",
@@ -202,11 +202,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0008",
       "source_file": "APINBOX_0008.pdf",
       "source_sha256": "34ba3f2486bc05ae32a108dc309f98b105203448e265e0b50f77bc7c653a06ac",
-      "recorded_at": "2026-11-28T15:40:44.076199Z"
+      "recorded_at": "2026-11-28T16:25:04.970032Z"
     },
     {
       "vendor_id": "V1005",
@@ -233,11 +233,11 @@
         "UNAPPCO",
         "LIEN"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0009",
       "source_file": "APINBOX_0009.pdf",
       "source_sha256": "b97bf8d64b0b7f4375d03852c48e03e2712aae00043752e8c909f6d3afb1137b",
-      "recorded_at": "2026-11-28T15:40:44.108460Z"
+      "recorded_at": "2026-11-28T16:25:05.010667Z"
     },
     {
       "vendor_id": "V1002",
@@ -258,11 +258,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0010",
       "source_file": "APINBOX_0010.pdf",
       "source_sha256": "fe2c80a3126809119b7743ad557b56439b20f72df0bedddf5fd2dadd853de3bc",
-      "recorded_at": "2026-11-28T15:40:44.146776Z"
+      "recorded_at": "2026-11-28T16:25:05.059817Z"
     },
     {
       "vendor_id": "V1004",
@@ -283,11 +283,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0011",
       "source_file": "APINBOX_0011.pdf",
       "source_sha256": "9984afa9efc502f328834dcea6a332ed34ac5021ba59c16c83c9c8034f6ed767",
-      "recorded_at": "2026-11-28T15:40:44.182302Z"
+      "recorded_at": "2026-11-28T16:25:05.103499Z"
     },
     {
       "vendor_id": "V1009",
@@ -307,11 +307,11 @@
       "hold_codes": [
         "NOPO"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0012",
       "source_file": "APINBOX_0012.pdf",
       "source_sha256": "a6a10d43f1fcb5b82751d85556445045e30489aeeabc7ac842890f197cb59d6d",
-      "recorded_at": "2026-11-28T15:40:44.234355Z"
+      "recorded_at": "2026-11-28T16:25:05.176540Z"
     },
     {
       "vendor_id": "V1010",
@@ -338,11 +338,11 @@
         "LIEN",
         "COI"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0013",
       "source_file": "APINBOX_0013.pdf",
       "source_sha256": "6fd726e422f85ac461de14ab4afccc40e4c1147aa7d526adb4f835c2358e392c",
-      "recorded_at": "2026-11-28T15:40:44.265885Z"
+      "recorded_at": "2026-11-28T16:25:05.216429Z"
     },
     {
       "vendor_id": "V1007",
@@ -363,11 +363,11 @@
       "status": "ENTERED",
       "exception_keys": [],
       "hold_codes": [],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0014",
       "source_file": "APINBOX_0014.pdf",
       "source_sha256": "d988768e65fddb3d82aeb10ba9f2b31072ecb5e587628ff9552e4fe065fc3518",
-      "recorded_at": "2026-11-28T15:40:44.320834Z"
+      "recorded_at": "2026-11-28T16:25:05.281614Z"
     },
     {
       "vendor_id": "V1002",
@@ -392,11 +392,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154043Z_batch01",
+      "run_id": "20261128T162504Z_batch01",
       "supdoc_id": "APINBOX_0015",
       "source_file": "APINBOX_0015.pdf",
       "source_sha256": "da755a1a031b4f9d9f660650bb6d99e83bbd890ec28c3493adb0c5a0d895ec7a",
-      "recorded_at": "2026-11-28T15:40:44.358491Z"
+      "recorded_at": "2026-11-28T16:25:05.326087Z"
     },
     {
       "vendor_id": "V1004",
@@ -421,11 +421,11 @@
       "hold_codes": [
         "OVERPO"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0001",
       "source_file": "APINBOX_0001.pdf",
       "source_sha256": "2d1d2e3f6a01d415c4f02d5b2e4e52ac455b82d52a001b44eb69e1b7564a68de",
-      "recorded_at": "2026-11-28T15:40:46.116460Z"
+      "recorded_at": "2026-11-28T16:25:07.111308Z"
     },
     {
       "vendor_id": "V1008",
@@ -445,11 +445,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0002",
       "source_file": "APINBOX_0002.pdf",
       "source_sha256": "cb72ab9cd51347f10ba33663e165f20583e483ad5e97dc4941ea3b1a5813d5f9",
-      "recorded_at": "2026-11-28T15:40:46.148769Z"
+      "recorded_at": "2026-11-28T16:25:07.150922Z"
     },
     {
       "vendor_id": "V1001",
@@ -474,11 +474,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0003",
       "source_file": "APINBOX_0003.pdf",
       "source_sha256": "1f9cf96d1d73534d6330008eea2dcca85b721fea94d6fa5f8315604ccb5fbec9",
-      "recorded_at": "2026-11-28T15:40:46.195624Z"
+      "recorded_at": "2026-11-28T16:25:07.199503Z"
     },
     {
       "vendor_id": null,
@@ -500,11 +500,11 @@
         "NEWVEND",
         "OTHER"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0004",
       "source_file": "APINBOX_0004.pdf",
       "source_sha256": "1faca8cf6b44f6ebe30e644bbf46419b8174b6e60aa73993797b4f34e8ad8f1f",
-      "recorded_at": "2026-11-28T15:40:46.252451Z"
+      "recorded_at": "2026-11-28T16:25:07.254788Z"
     },
     {
       "vendor_id": "V1003",
@@ -529,11 +529,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0005",
       "source_file": "APINBOX_0005.pdf",
       "source_sha256": "4a664b7455bd54e486d58bfb9115cd385d18f312750d7bb1de30553290a72765",
-      "recorded_at": "2026-11-28T15:40:46.311757Z"
+      "recorded_at": "2026-11-28T16:25:07.311415Z"
     },
     {
       "vendor_id": "V1011",
@@ -558,11 +558,11 @@
       "hold_codes": [
         "BANKCHG"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0006",
       "source_file": "APINBOX_0006.pdf",
       "source_sha256": "499e7730f273c80b02d5da40691f5dc8ead9e605ea2eeb70a7218d1d5f53543e",
-      "recorded_at": "2026-11-28T15:40:46.363519Z"
+      "recorded_at": "2026-11-28T16:25:07.370783Z"
     },
     {
       "vendor_id": "V1007",
@@ -587,11 +587,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0007",
       "source_file": "APINBOX_0007.pdf",
       "source_sha256": "cf75763e75d1a06065f768ab56e537d8c3d2f3c7267f0a3f9231e1169ff6835a",
-      "recorded_at": "2026-11-28T15:40:46.418451Z"
+      "recorded_at": "2026-11-28T16:25:07.434169Z"
     },
     {
       "vendor_id": "V1012",
@@ -616,11 +616,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0008",
       "source_file": "APINBOX_0008.pdf",
       "source_sha256": "34ba3f2486bc05ae32a108dc309f98b105203448e265e0b50f77bc7c653a06ac",
-      "recorded_at": "2026-11-28T15:40:46.450560Z"
+      "recorded_at": "2026-11-28T16:25:07.473018Z"
     },
     {
       "vendor_id": "V1005",
@@ -647,11 +647,11 @@
         "UNAPPCO",
         "LIEN"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0009",
       "source_file": "APINBOX_0009.pdf",
       "source_sha256": "b97bf8d64b0b7f4375d03852c48e03e2712aae00043752e8c909f6d3afb1137b",
-      "recorded_at": "2026-11-28T15:40:46.483430Z"
+      "recorded_at": "2026-11-28T16:25:07.514892Z"
     },
     {
       "vendor_id": "V1002",
@@ -676,11 +676,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0010",
       "source_file": "APINBOX_0010.pdf",
       "source_sha256": "fe2c80a3126809119b7743ad557b56439b20f72df0bedddf5fd2dadd853de3bc",
-      "recorded_at": "2026-11-28T15:40:46.522738Z"
+      "recorded_at": "2026-11-28T16:25:07.562068Z"
     },
     {
       "vendor_id": "V1004",
@@ -705,11 +705,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0011",
       "source_file": "APINBOX_0011.pdf",
       "source_sha256": "9984afa9efc502f328834dcea6a332ed34ac5021ba59c16c83c9c8034f6ed767",
-      "recorded_at": "2026-11-28T15:40:46.559077Z"
+      "recorded_at": "2026-11-28T16:25:07.605247Z"
     },
     {
       "vendor_id": "V1009",
@@ -729,11 +729,11 @@
       "hold_codes": [
         "NOPO"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0012",
       "source_file": "APINBOX_0012.pdf",
       "source_sha256": "a6a10d43f1fcb5b82751d85556445045e30489aeeabc7ac842890f197cb59d6d",
-      "recorded_at": "2026-11-28T15:40:46.613051Z"
+      "recorded_at": "2026-11-28T16:25:07.666397Z"
     },
     {
       "vendor_id": "V1010",
@@ -760,11 +760,11 @@
         "LIEN",
         "COI"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0013",
       "source_file": "APINBOX_0013.pdf",
       "source_sha256": "6fd726e422f85ac461de14ab4afccc40e4c1147aa7d526adb4f835c2358e392c",
-      "recorded_at": "2026-11-28T15:40:46.645185Z"
+      "recorded_at": "2026-11-28T16:25:07.706621Z"
     },
     {
       "vendor_id": "V1007",
@@ -789,11 +789,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0014",
       "source_file": "APINBOX_0014.pdf",
       "source_sha256": "d988768e65fddb3d82aeb10ba9f2b31072ecb5e587628ff9552e4fe065fc3518",
-      "recorded_at": "2026-11-28T15:40:46.700993Z"
+      "recorded_at": "2026-11-28T16:25:07.771347Z"
     },
     {
       "vendor_id": "V1002",
@@ -818,11 +818,11 @@
       "hold_codes": [
         "DUP"
       ],
-      "run_id": "20261128T154046Z_batch01_rerun",
+      "run_id": "20261128T162507Z_batch01_rerun",
       "supdoc_id": "APINBOX_0015",
       "source_file": "APINBOX_0015.pdf",
       "source_sha256": "da755a1a031b4f9d9f660650bb6d99e83bbd890ec28c3493adb0c5a0d895ec7a",
-      "recorded_at": "2026-11-28T15:40:46.738467Z"
+      "recorded_at": "2026-11-28T16:25:07.816824Z"
     }
   ]
 }

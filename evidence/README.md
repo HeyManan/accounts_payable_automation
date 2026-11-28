@@ -4,14 +4,14 @@ Three runs, from a clean start, showing that nothing is entered twice:
 
 | Run | Folder | Inbox | What it shows |
 |---|---|---|---|
-| 1 | [`20261128T154043Z_batch01/`](20261128T154043Z_batch01/) | Batch 01 (15 documents) | The first processing: import file, Entrata handoff, exception log, approvals |
-| 2 | [`20261128T154046Z_batch01_rerun/`](20261128T154046Z_batch01_rerun/) | Batch 01 again | Nothing is entered a second time |
-| 3 | [`20261128T154048Z_batch02/`](20261128T154048Z_batch02/) | Batch 02 (5 documents) | Resent copies and a reprint are caught; new and revised invoices are entered |
+| 1 | [`20261128T162504Z_batch01/`](20261128T162504Z_batch01/) | Batch 01 (15 documents) | The first processing: import file, Entrata handoff, exception log, approvals |
+| 2 | [`20261128T162507Z_batch01_rerun/`](20261128T162507Z_batch01_rerun/) | Batch 01 again | Nothing is entered a second time |
+| 3 | [`20261128T162509Z_batch02/`](20261128T162509Z_batch02/) | Batch 02 (5 documents) | Resent copies and a reprint are caught; new and revised invoices are entered |
 
 [`ledger/`](ledger/) holds a copy of the ledger (the record of processed documents) after
 each run.
 
-**How they were made.** On commit `a60cd72`, with a clean working tree (every manifest says
+**How they were made.** On commit `4683dac`, with a clean working tree (every manifest says
 `git_dirty: false`), using the committed extraction cache and no API key:
 
 ```bash
@@ -22,6 +22,9 @@ ap-run --inbox input_batches/Invoice_Batch_02_Rerun --label batch02       --offl
 ```
 
 Each run made 0 LLM calls (every document came from `cache/`) and took about 1.5 seconds.
+Every path in the manifests and execution logs is relative to the project root
+(`input_batches/Invoice_Batch_01`, `state/ledger.json`), so nothing names the machine they
+ran on.
 To reproduce them, see [Reproducing the evidence](../README.md#reproduce-the-evidence-offline-no-api-key)
 in the main README. The CSVs come out identical, apart from the run IDs, which contain the
 start time.
@@ -79,7 +82,7 @@ file is the evidence that nothing was entered twice.
 | 0002, 0003, 0005, 0008, 0010, 0011, 0014 | DUP | Entered in run 1 (found in the ledger; same file, same vendor and invoice number) |
 | 0007, 0015 | DUP | Still in the bill history, as in run 1 |
 | 0001 | OVERPO | Now over by $1,392.07, not $3,552.07: the 0011 credit entered in run 1 lowered the PO's billed total |
-| 0004, 0006, 0009, 0012, 0013 | as in run 1 | Every check runs again; each reason also says "previously held in run 20261128T154043Z_batch01 for ..." |
+| 0004, 0006, 0009, 0012, 0013 | as in run 1 | Every check runs again; each reason also says "previously held in run 20261128T162504Z_batch01 for ..." |
 
 **Duplicates: 9.**
 
