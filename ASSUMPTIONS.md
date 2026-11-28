@@ -1066,9 +1066,17 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      same file gets the "previously held" note. Doing the cache lookup in the pipeline
      instead would have copied the cache key logic.
 
-134. **A run that is not offline needs the API key at the start**, even if every document is
-     in the cache: no key is a configuration error (exit 2) before the run folder is
-     created. That fails fast, before half a run. Use `--offline` for cache-only runs.
+134. **The API key is needed only when a document needs the API (updated before merge).** A
+     run without `--offline` makes a client only when `ANTHROPIC_API_KEY` is set, and never
+     asks for the key at the start. With no key, extraction still uses the cache. A fully
+     cached run then succeeds exactly as it would with a key, with 0 API calls. A cache miss
+     with no key gets the extraction issue `no_api_key` ("not extracted:
+     ANTHROPIC_API_KEY not set, ...", the variable named by `llm.api_key_env`). That holds
+     the document OTHER with confidence low, like an offline miss, and the run goes on.
+     `extract_invoice` reads a `None` client outside offline mode as "no key". The first
+     draft of Task 11 stopped a non-offline run with no key at the start (exit 2), which
+     blocked runs that never needed the API. `ap-extract` still requires the key, because
+     extracting is its whole purpose.
 
 135. **Run ids and labels.** The run id is `outputs.run_id_format` with the start time (UTC,
      `run_timestamp_format`, to the second) and the label. The label defaults to the inbox

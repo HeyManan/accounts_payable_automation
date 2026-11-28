@@ -658,3 +658,11 @@ once on the project's state and cache.
 - Every held document joins the in-run list (Task 8's design), not only entered ones, as
   the task text said; only entered ones count as billings (#132).
 - Decisions recorded in ASSUMPTIONS #132-141.
+- Follow-up before merge (asked by the user): the API key is now needed only at the first
+  cache miss, not at run start. The pipeline makes a client only when the key is set.
+  `extract_invoice` reads a `None` client as "no key": the cache still works, and a miss
+  gets a `no_api_key` issue, so that document is held OTHER and the run goes on. 3 tests:
+  a fully cached run with no key and no `--offline`, a run where one document misses, and
+  the extraction unit case. The first draft of the miss test left out 0003's fixture, but
+  0019 has the same bytes and seeded the same cache entry, so the test used 0002 instead.
+  #134 rewritten.

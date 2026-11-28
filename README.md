@@ -64,8 +64,11 @@ ap-extract --inbox FOLDER [--settings PATH] [--rules PATH]
 Exit codes: `0` the command completed. Holds are normal results, so a run that holds every
 document still exits `0`. `1` the run stopped (reference data, PO index or ledger could not
 be used, output validation failed, the run folder already exists), or `ap-reset-state` was
-refused. `2` configuration error (the message names the bad key), a bad label or inbox, or
-no `ANTHROPIC_API_KEY` for a run without `--offline`.
+refused. `2` configuration error (the message names the bad key), a bad label or inbox.
+
+`ANTHROPIC_API_KEY` is needed only when a document is not in the extraction cache. A run
+without the key still uses the cache; a document that would need the API is held OTHER
+("not extracted: ANTHROPIC_API_KEY not set") and the run goes on, as with `--offline`.
 
 `ap-extract` extracts every invoice PDF in `FOLDER` with the LLM (see [Invoice extraction](#invoice-extraction))
 and writes one JSON result per PDF to `outputs.extract_dir/<folder name>/` (`runs/extracted/...`,
@@ -701,8 +704,8 @@ folder keeps a `failed` manifest and the execution log.
 **Per document**, the inbox PDFs (`inputs.invoice_glob`, lock and hidden files skipped) in
 file name order:
 
-1. Extract (Task 5, cache first; `--offline`: cache only). With no invoice, the extraction
-   issues are the holds.
+1. Extract (Task 5, cache first; `--offline` or no API key: cache only). With no invoice,
+   the extraction issues are the holds.
 2. Match (Task 6).
 3. `run_checks` (Task 7) with `prior.for_document(invoice, match)`, so a resend is not
    checked against its own earlier entry. Then `check_duplicate` (Task 8), added to the
