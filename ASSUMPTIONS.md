@@ -643,11 +643,16 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     Default GL blank) is held OTHER with "Corporate vendor with no owner department or
     default GL on file; AP to assign department and GL", naming the blank columns.
 
-83. **A bill-to correction needs a purchase document.** Policy §2 allows posting to the
-    correct entity "if ... the PO or subcontract clearly identifies the project". With a
-    purchase document it is INFO, not a hold: 0014 reads "addressed to Hillpointe, LLC
-    (HLLC), posted to HPC per PO241088-031". Without one (e.g. a corporate invoice
-    addressed to HPC) the policy is silent, so it is held OTHER.
+83. **A bill-to correction needs a purchase document that identifies the project.**
+    Policy §2 allows posting to the correct entity "if ... the PO or subcontract clearly
+    identifies the project". A matched service agreement is treated the same way (decided
+    after review): it names the property, so a stabilized invoice addressed to the wrong
+    Hillpointe entity but matched to its agreement is corrected too. With a usable PO,
+    subcontract or service agreement that names a project, it is INFO, not a hold. 0014
+    reads "addressed to Hillpointe, LLC (HLLC), posted to HPC per purchase order
+    PO241088-031". 0008 addressed to HCM would read "posted to PGATH per service agreement
+    SA-PGATH-2026". Without one (e.g. a corporate invoice addressed to HPC) the policy is
+    silent, so it is held OTHER.
 
 84. **COI is checked on every bill by default; the lien waiver on pay applications.**
     `coi.applies_to: all` (default) or `pay_applications`. §5 sits under "Subcontractor pay

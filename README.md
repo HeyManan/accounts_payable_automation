@@ -419,7 +419,7 @@ and posting dates Task 9, the decision Task 11.
 | `extraction` | §1 | OTHER, one per extraction issue | (Task 5 issues) |
 | `document_type` | §11 | OTHER: not a bill, pay application or credit memo (then nothing else runs) | |
 | `matching` | §2 §6 §8 | per issue kind: NEWVEND, NOPO, UNAPPCO, OTHER (one result per exception) | `rules.yaml match_issue_exceptions` |
-| `bill_to_correction` | §2 | INFO "addressed to X, posted to Y per PO"; OTHER without a PO | |
+| `bill_to_correction` | §2 | INFO "addressed to X, posted to Y per <PO, subcontract or service agreement>"; OTHER when none identifies the project | |
 | `payment_details` | §8 | BANKCHG: payment-instruction request; remit address (or letterhead), phone or bank last 4 differs; bank last 4 unknown on file. Never email | `rules.yaml bank_change.compare`, `settings.yaml payment_details` |
 | `over_po` | §6 | OVERPO: PO total − billed (history, ledger, this run, credits included) − this invoice is over by more than the tolerance. POs only; credits never | `rules.yaml po_matching.over_po_tolerance` |
 | `change_order_lines` | §5 | UNAPPCO: a line bills a change order that is not executed | |

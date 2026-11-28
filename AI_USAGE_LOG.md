@@ -459,3 +459,8 @@ duplicates, coding or Decision.
 - A test asserted "phone" was absent from a reason that always names the phone on file
   for Treasury's call-back. The test was fixed, not the reason. A fuzzy-match test with a
   skip guard was made a hard assertion once it was seen to match.
+- Follow-up after review: a matched service agreement now counts like a PO or subcontract
+  for the §2 bill-to correction, because it identifies the property. The code already gave
+  INFO for any matched purchase document. The condition is now explicit (a usable PO,
+  subcontract or service agreement that names a project), the reason names the document
+  type, and a test covers 0008 addressed to HCM (#83 updated).
