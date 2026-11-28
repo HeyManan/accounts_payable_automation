@@ -12,7 +12,7 @@ Run setup (any failure stops the run, see `RunStopped`):
    bill history + ledger + the documents decided earlier in this run.
 
 Per document (the inbox PDFs, `inputs.invoice_glob`, ignored prefixes skipped, by name):
-extract (Task 5, cache first; offline = cache only) -> match (Task 6) -> run_checks (Task 7,
+extract (Task 5, cache first; offline, or no API key, = cache only) -> match (Task 6) -> run_checks (Task 7,
 with `prior.for_document`) + check_duplicate (Task 8) -> summarize -> code_document when
 nothing holds it (Task 9; a CodingError becomes an OTHER hold) -> Decision. Its ledger
 record joins the in-run documents at once, so later documents in the same run see it
@@ -157,7 +157,7 @@ class RunCounts(DataModel):
 class LLMUsage(DataModel):
     calls: NonNegativeInt = 0               # API requests (schema retries included)
     cache_hits: NonNegativeInt = 0
-    not_extracted: NonNegativeInt = 0       # no invoice read (offline miss, unreadable, LLM error)
+    not_extracted: NonNegativeInt = 0       # no invoice read (offline or no-key miss, unreadable, LLM error)
     input_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
     cache_read_input_tokens: NonNegativeInt = 0
@@ -568,15 +568,17 @@ def run_pipeline(
 ) -> RunResult:
     """Process one inbox folder into a new run folder and update the ledger.
 
-    Raises ConfigError before anything is created (bad inbox or label, no API key when not
-    offline) and RunStopped when the run stops after its folder exists. `client` is the
-    Anthropic client (tests pass a fake); it is made from config when needed."""
+    Raises ConfigError before anything is created (bad inbox or label) and RunStopped when
+    the run stops after its folder exists. `client` is the Anthropic client (tests pass a
+    fake); it is made from config when the API key is set. Without a key the run still
+    goes ahead from the cache: only a document with no cached extraction needs the key, and
+    it is held OTHER ("not extracted: ... not set")."""
     settings = config.settings
     inbox = Path(inbox).expanduser().resolve()
     if not inbox.is_dir():
         raise ConfigError(f"inbox folder not found: {inbox}")
     label = run_label(label, inbox, settings.outputs)
-    if not offline and client is None:
+    if not offline and client is None and config.api_key is not None:
         client = make_client(config)
 
     started = clock()
@@ -598,6 +600,7 @@ def run_pipeline(
         state.inputs = [_input_file(p) for p in pdfs]
         logger.log_event(None, STEP_RUN, "START", {
             "run_id": run_id, "label": label, "inbox": inbox, "offline": offline,
+            "api_available": client is not None,
             "documents": [p.name for p in pdfs], "skipped": state.skipped})
         state.prompt = load_prompt(settings.llm)
         reference = load_reference(config, logger)

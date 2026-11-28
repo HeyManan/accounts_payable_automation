@@ -75,6 +75,7 @@ IssueKind = Literal[
     "lien_waiver",     # attached waiver amount differs from the payment due
     "grounding",       # an extracted value does not appear in the PDF text
     "offline",         # offline run (Task 11) and no cached result: the model was not asked
+    "no_api_key",      # no cached result and no API key (no client): the model was not asked
 ]
 
 # The issue an offline run gives a document with no cached result (Task 11, ap-run --offline).
@@ -734,7 +735,9 @@ def extract_invoice(
     `client` is anything with `beta.messages.create(**request)` returning an Anthropic
     Message (tests pass a fake). `prompt` and `cache_dir` default to settings. With
     `offline`, only the cache is used: a document with no cached result gets an `offline`
-    issue (no invoice) and the client is never called, so it may be None.
+    issue (no invoice) and the client is never called, so it may be None. Without
+    `offline`, a None client means the API key is not set: the cache is still used, and a
+    miss gets a `no_api_key` issue (no invoice).
     """
     start = timer()
     llm = config.settings.llm
@@ -776,6 +779,11 @@ def extract_invoice(
     if offline:
         return finish(invoice=None, attempts=0, cache_hit=False,
                       issues=[_issue("offline", OFFLINE_MESSAGE)])
+    if client is None:
+        return finish(invoice=None, attempts=0, cache_hit=False, issues=[_issue(
+            "no_api_key", f"not extracted: {llm.api_key_env} not set, and there is no cached "
+                          f"extraction of this file for the current model, prompt, input "
+                          f"mode and schema")])
 
     if llm.input_mode == "text" and not any(p.body.strip() for p in pages):
         return finish(invoice=None, attempts=0, cache_hit=False, issues=[
