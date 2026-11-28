@@ -481,10 +481,15 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
     avoids replaying thinking blocks. A refusal is not retried. A cut-off answer
     (`max_tokens`) is treated as invalid and retried.
 
-65. **Refusal fallback is on.** `llm.fallbacks: default` (beta
-    `server-side-fallback-2026-07-01`) lets the API rerun a declined request on a fallback
-    model in the same call. `served_model` records who answered (always `claude-opus-5-5`
-    in the live run). Set it to `null` to make a refusal a plain `llm_error` instead.
+65. **Refusal fallback is off (changed in Task 6).** `llm.fallbacks: null`, so every
+    extraction is answered by the configured model (`llm.model`) only. A refusal is then a
+    plain `llm_error` and the document is held. Set `fallbacks: default` (beta
+    `server-side-fallback-2026-07-01`, `llm.fallback_beta`) to let the API rerun a declined
+    request on a fallback model in the same call; `served_model` then records who answered.
+    The setting is not part of the extraction cache key, because it does not change what the
+    configured model is asked. The committed fixtures stay valid: none used a fallback
+    (`served_model` is `claude-opus-5-5` in all 20), and the fixture test now checks that
+    `served_model` equals `llm.model`. They were not regenerated.
 
 66. **Notes and boilerplate.** `notes` keeps reviewer-relevant remarks verbatim, one per
     printed sentence or line. It leaves out text with its own field (REMIT TO, a payment

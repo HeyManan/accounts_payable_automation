@@ -292,13 +292,18 @@ def test_pdf_mode_sends_the_pdf(config: Config, tmp_path: Path) -> None:
     assert base64.b64decode(block["source"]["data"]) == pdf(config, "APINBOX_0001.pdf").read_bytes()
 
 
-def test_refusal_fallback_is_configured(config: Config) -> None:
+def test_refusal_fallback_is_off_by_default(config: Config) -> None:
+    assert config.settings.llm.fallbacks is None
     prompt = load_prompt(config.settings.llm)
-    on = ex.build_request(config.settings.llm, prompt, {}, [])
-    assert on["betas"] == [config.settings.llm.fallback_beta]
-    assert on["fallbacks"] == config.settings.llm.fallbacks
-    off = ex.build_request(with_llm(config, fallbacks=None).settings.llm, prompt, {}, [])
+    off = ex.build_request(config.settings.llm, prompt, {}, [])
     assert "betas" not in off and "fallbacks" not in off
+
+
+def test_refusal_fallback_when_enabled(config: Config) -> None:
+    prompt = load_prompt(config.settings.llm)
+    on = ex.build_request(with_llm(config, fallbacks="default").settings.llm, prompt, {}, [])
+    assert on["betas"] == [config.settings.llm.fallback_beta]
+    assert on["fallbacks"] == "default"
 
 
 def test_unreadable_pdf_is_reported_without_calling_the_api(

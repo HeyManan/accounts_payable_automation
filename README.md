@@ -310,8 +310,10 @@ reads: it copies what is printed and decides nothing (no matching, rules or codi
    `llm.schema_retries` times with the errors and the previous answer
    (`llm.retry_prompt_file`). API errors (429, 5xx, connection) are retried by the SDK with
    exponential backoff, `llm.api_max_retries` times, each request limited to
-   `llm.timeout_seconds`. If the model declines, the server-side refusal fallback
-   (`llm.fallbacks`) reruns the request on a fallback model and `served_model` records it.
+   `llm.timeout_seconds`. The server-side refusal fallback (`llm.fallbacks`) is off
+   (`null`): every document is answered by `llm.model` only, and a refusal is an
+   `llm_error`. With `fallbacks: default` a declined request is rerun on a fallback model
+   and `served_model` records it. The fixtures were all served by `llm.model`.
 4. **Checks** (issues, not decisions):
 
    | Kind | Check |
@@ -341,7 +343,7 @@ of nullable fields at one.
 
 **Settings (`settings.yaml llm`).** `model`, `max_tokens`, `effort`, `input_mode`
 (`text | pdf`), `timeout_seconds`, `api_max_retries`, `schema_retries`, `fallbacks`
-(`default` or `null` for off) with `fallback_beta`, `prompt_file`, `retry_prompt_file`.
+(`null` = off, the default; `default` = on) with `fallback_beta`, `prompt_file`, `retry_prompt_file`.
 Outputs: `outputs.cache_dir`, `outputs.extract_dir`.
 
 **Prompt.** `src/ap_automation/prompts/extract_invoice.md` is read at run time, never

@@ -248,8 +248,9 @@ llm:
   api_max_retries: 3          # SDK retries with exponential backoff (429, 5xx, connection errors)
   schema_retries: 1           # re-ask this many times, with the validation error, if the answer is invalid
   # Server-side refusal fallback: if the model declines, the API reruns the request on a
-  # fallback model in the same call (the served model is logged). null = off.
-  fallbacks: default
+  # fallback model in the same call (the served model is logged). null = off: every
+  # extraction is answered by `model` only, and a refusal is an llm_error (the document is held).
+  fallbacks: null
   fallback_beta: server-side-fallback-2026-07-01
   prompt_file: src/ap_automation/prompts/extract_invoice.md          # system prompt
   retry_prompt_file: src/ap_automation/prompts/extract_invoice_retry.md   # sent with the validation error

@@ -336,6 +336,7 @@ def test_invalid_input_mode_is_rejected(tmp_path: Path) -> None:
 
 def test_fallbacks_need_the_beta(tmp_path: Path) -> None:
     data = _raw(SETTINGS)
+    data["llm"]["fallbacks"] = "default"
     data["llm"]["fallback_beta"] = None
     with pytest.raises(ConfigError, match="fallback_beta is required"):
         load_config(_write_settings(tmp_path, data), RULES)
