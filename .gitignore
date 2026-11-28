@@ -10,11 +10,12 @@ build/
 dist/
 .pytest_cache/
 
-# Generated at runtime (committed deliberately only in Task 12)
+# Generated at runtime. cache/ (the LLM extraction cache) is committed since Task 12, so the
+# evidence runs can be reproduced offline with no API key; new entries from live runs appear
+# as untracked files there.
 reference/
 state/
 runs/
-cache/
 
 # OS / Office lock files
 .DS_Store

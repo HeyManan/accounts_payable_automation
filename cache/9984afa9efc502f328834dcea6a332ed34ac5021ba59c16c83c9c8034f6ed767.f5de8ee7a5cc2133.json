@@ -1,0 +1,71 @@
+{
+  "source_file": "APINBOX_0011.pdf",
+  "source_sha256": "9984afa9efc502f328834dcea6a332ed34ac5021ba59c16c83c9c8034f6ed767",
+  "invoice": {
+    "source_file": "APINBOX_0011.pdf",
+    "source_sha256": "9984afa9efc502f328834dcea6a332ed34ac5021ba59c16c83c9c8034f6ed767",
+    "doc_type": "credit_memo",
+    "document_title": "CREDIT MEMO",
+    "vendor": {
+      "name": "Pinecrest Building Supply Co",
+      "address": "PO Box 9183, Columbia, SC 29290",
+      "phone": "(803) 555-0190",
+      "email": null,
+      "remit_to": "Pinecrest Building Supply Co, PO Box 9183, Columbia, SC 29290",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "CM-PBS-604102",
+    "invoice_date": "2026-10-02",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia",
+    "reference_raw": "PO2410315-008",
+    "terms_printed": "N/A",
+    "lines": [
+      {
+        "description": "Return: 2x10x16 #2 SYP joist (original invoice PBS-603977)",
+        "qty": "100",
+        "unit": "EA",
+        "rate": "-20.00",
+        "amount": "-2000.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "-2000.00",
+    "tax_amount": "-160.00",
+    "tax_description": "SC sales tax 6% + Richland local 2%",
+    "total": "-2160.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": "PBS-603977",
+    "original_invoice_date": "2026-09-09",
+    "notes": [
+      "Credit applies to original invoice PBS-603977 dated 09/09/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9938,
+    "output_tokens": 620,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 5800
+}

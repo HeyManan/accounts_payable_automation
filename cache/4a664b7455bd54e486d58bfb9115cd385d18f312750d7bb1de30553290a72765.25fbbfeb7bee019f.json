@@ -1,0 +1,79 @@
+{
+  "source_file": "APINBOX_0005.pdf",
+  "source_sha256": "4a664b7455bd54e486d58bfb9115cd385d18f312750d7bb1de30553290a72765",
+  "invoice": {
+    "source_file": "APINBOX_0005.pdf",
+    "source_sha256": "4a664b7455bd54e486d58bfb9115cd385d18f312750d7bb1de30553290a72765",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Coastal Site Services LLC",
+      "address": "1190 Louisville Rd, Savannah, GA 31415",
+      "phone": "(912) 555-0122",
+      "email": null,
+      "remit_to": "Coastal Site Services LLC, 1190 Louisville Rd, Savannah, GA 31415",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "CSS-88502",
+    "invoice_date": "2026-10-01",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia",
+    "reference_raw": "PO2410315-011",
+    "terms_printed": "Due upon receipt",
+    "lines": [
+      {
+        "description": "Portable restroom, weekly service, October 2026",
+        "qty": "6",
+        "unit": "EA",
+        "rate": "160.00",
+        "amount": "960.00",
+        "taxable": null
+      },
+      {
+        "description": "Handwash station, weekly service, October 2026",
+        "qty": "2",
+        "unit": "EA",
+        "rate": "140.00",
+        "amount": "280.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "1240.00",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "1240.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Service period 10/01/2026 to 10/31/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9916,
+    "output_tokens": 615,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 4789
+}

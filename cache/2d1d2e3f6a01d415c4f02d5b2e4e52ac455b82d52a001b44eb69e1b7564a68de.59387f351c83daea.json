@@ -1,0 +1,88 @@
+{
+  "source_file": "APINBOX_0001.pdf",
+  "source_sha256": "2d1d2e3f6a01d415c4f02d5b2e4e52ac455b82d52a001b44eb69e1b7564a68de",
+  "invoice": {
+    "source_file": "APINBOX_0001.pdf",
+    "source_sha256": "2d1d2e3f6a01d415c4f02d5b2e4e52ac455b82d52a001b44eb69e1b7564a68de",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Pinecrest Building Supply Co",
+      "address": "PO Box 9183, Columbia, SC 29290",
+      "phone": "(803) 555-0190",
+      "email": null,
+      "remit_to": "Pinecrest Building Supply Co, PO Box 9183, Columbia, SC 29290",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "PBS-604418",
+    "invoice_date": "2026-10-06",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia, Bldg 4",
+    "reference_raw": "PO2410315-008",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "2x6x10 SPF stud",
+        "qty": "1800",
+        "unit": "EA",
+        "rate": "5.42",
+        "amount": "9756.00",
+        "taxable": null
+      },
+      {
+        "description": "2x6x16 #2 SYP plate",
+        "qty": "220",
+        "unit": "EA",
+        "rate": "9.87",
+        "amount": "2171.40",
+        "taxable": null
+      },
+      {
+        "description": "7/16 in OSB sheathing 4x8",
+        "qty": "160",
+        "unit": "SHT",
+        "rate": "12.85",
+        "amount": "2056.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "13983.40",
+    "tax_amount": "1118.67",
+    "tax_description": "SC sales tax 6% + Richland local 2%",
+    "total": "15102.07",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Delivery 4 of framing package.",
+      "Additional quantities per field request from site super."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9983,
+    "output_tokens": 699,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 6283
+}

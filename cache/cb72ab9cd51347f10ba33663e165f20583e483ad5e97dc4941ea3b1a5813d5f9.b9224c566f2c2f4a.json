@@ -1,0 +1,79 @@
+{
+  "source_file": "APINBOX_0002.pdf",
+  "source_sha256": "cb72ab9cd51347f10ba33663e165f20583e483ad5e97dc4941ea3b1a5813d5f9",
+  "invoice": {
+    "source_file": "APINBOX_0002.pdf",
+    "source_sha256": "cb72ab9cd51347f10ba33663e165f20583e483ad5e97dc4941ea3b1a5813d5f9",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "LedgerLoop Software Inc",
+      "address": "88 Market St, Suite 400, Austin, TX 78701",
+      "phone": null,
+      "email": "billing@ledgerloop.example",
+      "remit_to": "LedgerLoop Software Inc, 88 Market St, Suite 400, Austin, TX 78701",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "LL-2026-1184",
+    "invoice_date": "2026-10-01",
+    "bill_to_name": "Hillpointe Corporate Management, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": null,
+    "reference_raw": "Order Form OF-2024-0332",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "LedgerLoop Platform subscription, October 2026 (per seat)",
+        "qty": "87",
+        "unit": "SEAT",
+        "rate": "41.75",
+        "amount": "3632.25",
+        "taxable": null
+      },
+      {
+        "description": "Implementation support, report builder configuration",
+        "qty": "6",
+        "unit": "HR",
+        "rate": "175.00",
+        "amount": "1050.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "4682.25",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "4682.25",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Seats reflect active users as of 09/30/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9906,
+    "output_tokens": 623,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 5401
+}

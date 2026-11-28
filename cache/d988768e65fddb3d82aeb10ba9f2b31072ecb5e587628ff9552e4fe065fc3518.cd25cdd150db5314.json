@@ -1,0 +1,103 @@
+{
+  "source_file": "APINBOX_0014.pdf",
+  "source_sha256": "d988768e65fddb3d82aeb10ba9f2b31072ecb5e587628ff9552e4fe065fc3518",
+  "invoice": {
+    "source_file": "APINBOX_0014.pdf",
+    "source_sha256": "d988768e65fddb3d82aeb10ba9f2b31072ecb5e587628ff9552e4fe065fc3518",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Copperline Plumbing Supply Inc",
+      "address": "PO Box 2207, Jacksonville, FL 32203",
+      "phone": "(904) 555-0158",
+      "email": null,
+      "remit_to": "Copperline Plumbing Supply Inc, PO Box 2207, Jacksonville, FL 32203",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "55388",
+    "invoice_date": "2026-10-07",
+    "bill_to_name": "Hillpointe, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounting",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Kingsland East, Kingsland, GA",
+    "reference_raw": "PO241088-031",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "PEX A tubing 1/2 in, 300 ft coil",
+        "qty": "8",
+        "unit": "CL",
+        "rate": "186.00",
+        "amount": "1488.00",
+        "taxable": null
+      },
+      {
+        "description": "PEX A tubing 3/4 in, 100 ft coil",
+        "qty": "15",
+        "unit": "CL",
+        "rate": "98.00",
+        "amount": "1470.00",
+        "taxable": null
+      },
+      {
+        "description": "Pipe supports and clips",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "1195.00",
+        "amount": "1195.00",
+        "taxable": null
+      },
+      {
+        "description": "Ball valve 3/4 in lead free",
+        "qty": "40",
+        "unit": "EA",
+        "rate": "58.75",
+        "amount": "2350.00",
+        "taxable": null
+      },
+      {
+        "description": "Manifold, 8 port",
+        "qty": "6",
+        "unit": "EA",
+        "rate": "175.00",
+        "amount": "1050.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "7553.00",
+    "tax_amount": "528.71",
+    "tax_description": "GA sales tax 4% + Camden local 3%",
+    "total": "8081.71",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Delivered 10/06/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 10047,
+    "output_tokens": 801,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 6591
+}

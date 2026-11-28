@@ -1,0 +1,98 @@
+{
+  "source_file": "APINBOX_0017.pdf",
+  "source_sha256": "9f93e7c0ce353d0a426f56ad25b48a2a74902a904f81483160aabaf3abbb7c17",
+  "invoice": {
+    "source_file": "APINBOX_0017.pdf",
+    "source_sha256": "9f93e7c0ce353d0a426f56ad25b48a2a74902a904f81483160aabaf3abbb7c17",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Ridgeway Equipment Rental Inc",
+      "address": "2280 Augusta Rd, Lexington, SC 29072",
+      "phone": "(803) 555-0177",
+      "email": null,
+      "remit_to": "Ridgeway Equipment Rental Inc, 2280 Augusta Rd, Lexington, SC 29072",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "RER-77310",
+    "invoice_date": "2026-10-05",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia jobsite, Columbia, SC",
+    "reference_raw": "PO2410315-014",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "Telehandler 10K lb, 4 week rate (09/08/2026 to 10/05/2026), Unit TH-1142",
+        "qty": "1",
+        "unit": "4WK",
+        "rate": "4850.00",
+        "amount": "4850.00",
+        "taxable": null
+      },
+      {
+        "description": "Delivery and pickup, telehandler",
+        "qty": "1",
+        "unit": "EA",
+        "rate": "350.00",
+        "amount": "350.00",
+        "taxable": null
+      },
+      {
+        "description": "Scissor lift 19 ft electric, 4 week rate (09/08/2026 to 10/05/2026), Unit SL-0387",
+        "qty": "1",
+        "unit": "4WK",
+        "rate": "1120.00",
+        "amount": "1120.00",
+        "taxable": null
+      },
+      {
+        "description": "Delivery and pickup, scissor lift",
+        "qty": "1",
+        "unit": "EA",
+        "rate": "225.00",
+        "amount": "225.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "6545.00",
+    "tax_amount": "523.60",
+    "tax_description": "SC sales tax 6% + Richland local 2%",
+    "total": "7068.60",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [
+      "REPRINT"
+    ],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Damage waiver declined per customer.",
+      "Rental agreement RA-55120 on file."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 10123,
+    "output_tokens": 838,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 7076
+}
