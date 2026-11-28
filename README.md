@@ -9,10 +9,12 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 4**: configuration, shared data models, the reference data loader and the
-> PO / contract index. `ap-run` loads and validates the configuration and prints `config OK`.
-> The loader (`core/reference.py`) and the PO index (`core/po_index.py`) are library steps;
-> the CLI does not call them yet (the pipeline, Task 11, will).
+> Status: **Task 5**: configuration, shared data models, the reference data loader, the
+> PO / contract index and LLM invoice extraction. `ap-run` loads and validates the
+> configuration and prints `config OK`. `ap-extract` extracts one inbox folder with the LLM.
+> The loader (`core/reference.py`), the PO index (`core/po_index.py`) and extraction
+> (`core/extract.py`) are library steps; `ap-run` does not call them yet (the pipeline,
+> Task 11, will).
 
 ## Setup
 
@@ -30,6 +32,7 @@ Check it:
 ```bash
 ap-run          # -> config OK
 pytest          # run the tests (they never call the LLM)
+ap-extract --inbox input_batches/Invoice_Batch_01   # LLM extraction; needs ANTHROPIC_API_KEY
 python -m pyflakes src tests   # lint: unused imports and names (dev extra)
 ```
 
@@ -48,6 +51,16 @@ ap-run [--settings PATH] [--rules PATH] [--inbox FOLDER ...]
 Run from the project root, or pass `--settings` and `--rules` explicitly. Exit code is `2`
 on a configuration error, and the message names the bad key.
 
+```bash
+ap-extract --inbox FOLDER [--settings PATH] [--rules PATH]
+```
+
+Extracts every invoice PDF in `FOLDER` with the LLM (see [Invoice extraction](#invoice-extraction))
+and writes one JSON result per PDF to `outputs.extract_dir/<folder name>/` (`runs/extracted/...`,
+git-ignored), with the execution log next to them. It prints one line per document (issues,
+attempts or cache, tokens, time) and a summary. It needs `ANTHROPIC_API_KEY` (exit code `2`
+without it). Documents with issues are still written: extraction never drops a document.
+
 ## Project layout
 
 ```
@@ -62,8 +75,10 @@ src/ap_automation/
   core/                pipeline steps, one module per step
     reference.py       master data + bill history workbooks -> ReferenceData (Task 3)
     po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
-  prompts/             LLM extraction prompts (later tasks)
+    extract.py         invoice PDF -> ExtractedInvoice with the LLM, checks, cache (Task 5)
+  prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
+  fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
 ground_truth/          source of truth, read only: brief, policy, master data, POs, history
 input_batches/         invoice PDFs to process, one folder per batch, read only
 reference/ state/ cache/ runs/   generated at run time, git-ignored
@@ -86,7 +101,7 @@ calls, no rules.
 | `ReferenceData` | All of the above, keyed by ID | Task 3 reference loader |
 | `PurchaseDoc` (+ `PurchaseDocLine`, `ChangeOrder`) | A PO, subcontract or service agreement | Task 4 PO index |
 | `PurchaseDocIndex` (+ `PurchaseDocIndexEntry`) | The saved PO index: one entry per contracts-folder file | Task 4 PO index |
-| `ExtractedInvoice` (+ vendor, line and pay-app parts) | What the LLM read from one PDF; its JSON Schema is the LLM output schema | Task 5 extraction |
+| `ExtractedInvoice` (+ vendor, line and pay-app parts) | What the LLM read from one PDF; the LLM output schema is derived from its JSON Schema | Task 5 extraction |
 | `MatchResult` (+ `LineMatch`) | Vendor, purchase doc, project, category, entity, line mapping | Task 6 matching |
 | `CheckResult` | Outcome of one rule check (HOLD or INFO, with the reason) | Task 7 rules, Task 8 dedupe |
 | `BillLine` | One Sage Intacct import row (template columns in snake_case, same order) | Task 9 coding |
@@ -266,11 +281,94 @@ c = load_config('config/settings.yaml', 'config/rules.yaml'); \
 print(sync_po_index(c, load_reference(c).data).counts)"
 ```
 
+## Invoice extraction
+
+`ap_automation.core.extract.extract_invoice(path, config, client, logger=...)` turns one
+invoice PDF into an `ExtractionResult`: the `ExtractedInvoice` (or `None`), a list of
+`issues`, `attempts`, token `usage`, `model` / `served_model`, `prompt_hash`, `input_mode`,
+`cache_hit` and `duration_ms`. It is the only module that calls the LLM, and the LLM only
+reads: it copies what is printed and decides nothing (no matching, rules or coding).
+`extract_folder` does a whole inbox; `make_client(config)` builds the Anthropic client.
+
+**Steps.**
+
+1. **Text.** pdfplumber reads every page (lien waiver pages too) with the layout kept.
+   Characters drawn at an angle (the REPRINT and PAST DUE stamps) would otherwise land
+   inside other words ("SubtotTal"), so they are taken out of the page body and listed
+   after the page under `--- Rotated text on page N (stamps, watermarks) ---`.
+2. **Cache.** Results are saved in `outputs.cache_dir` (`cache/`, git-ignored), keyed by the
+   file's SHA-256 + model + prompt hash + input mode + output schema. A matching entry is
+   reused without calling the API. Its checks are run again, since checks are code. Change
+   the prompt, model, mode or schema and the next run asks the model again. Only results
+   with an invoice are cached; failures are retried on the next run. Delete `cache/` to
+   start over.
+3. **LLM.** The system prompt is `llm.prompt_file`. The user turn is the text
+   (`llm.input_mode: text`, default) or the PDF as a base64 document block (`pdf`). The
+   answer is constrained to the output schema (structured outputs, `output_config.format`)
+   and validated with pydantic; `source_file` / `source_sha256` are added in code. An
+   invalid answer (not JSON, fails validation, cut off at `max_tokens`) is asked again up to
+   `llm.schema_retries` times with the errors and the previous answer
+   (`llm.retry_prompt_file`). API errors (429, 5xx, connection) are retried by the SDK with
+   exponential backoff, `llm.api_max_retries` times, each request limited to
+   `llm.timeout_seconds`. If the model declines, the server-side refusal fallback
+   (`llm.fallbacks`) reruns the request on a fallback model and `served_model` records it.
+4. **Checks** (issues, not decisions):
+
+   | Kind | Check |
+   |---|---|
+   | `missing` | invoice number and total read; an invoice or credit has lines, each with an amount |
+   | `arithmetic` | line amounts sum to the subtotal; subtotal (or line sum) + tax = total |
+   | `pay_app` | 1 + 2 = 3; completed to date − retainage = earned less retainage; earned − previous certificates = current payment due; this-period lines and their retainage sum to the printed totals; bill total = current payment due |
+   | `lien_waiver` | an attached waiver's amount equals the current payment due |
+   | `grounding` | invoice number, customer reference, replaced and original invoice numbers appear in the PDF text (spaces ignored, case kept); the total, sign included, is an amount printed in the text |
+
+   Failures before an answer exists are `unreadable` (PDF text cannot be read, or no text
+   layer in text mode), `llm_error` (API error after retries, or a refusal) and
+   `invalid_answer` (no valid answer after the retries). **Any issue means the pipeline
+   holds the document with OTHER and the issue as the reason.** `result.ok` is true when
+   there is an invoice and no issue.
+5. **Log.** One execution-log event per document (`step: extraction`, result `OK`, `WARN`
+   with issues, or `ERROR` without an invoice): file, SHA-256, model, served model, prompt
+   hash, input mode, cache hit, attempts, input / output / cache tokens, duration, issues.
+
+**The output schema.** It is derived from `ExtractedInvoice.model_json_schema()` by
+`llm_schema()`. Strict structured outputs compile the schema into a grammar, and the API
+rejects ExtractedInvoice's schema as is, because every field is nullable. So text, amounts,
+numbers and dates are sent as strings where `""` means "not shown", booleans as
+`"true" / "false" / ""`, and only `pay_app` stays nullable. The models turn `""` into `None`,
+so the validated `ExtractedInvoice` is the same (ASSUMPTIONS #58). A test keeps the number
+of nullable fields at one.
+
+**Settings (`settings.yaml llm`).** `model`, `max_tokens`, `effort`, `input_mode`
+(`text | pdf`), `timeout_seconds`, `api_max_retries`, `schema_retries`, `fallbacks`
+(`default` or `null` for off) with `fallback_beta`, `prompt_file`, `retry_prompt_file`.
+Outputs: `outputs.cache_dir`, `outputs.extract_dir`.
+
+**Prompt.** `src/ap_automation/prompts/extract_invoice.md` is read at run time, never
+inlined. `prompt_hash` is the SHA-256 over both prompt files; it is logged and is part of
+the cache key. Editing the prompt therefore re-extracts on the next run, and the fixture
+test fails until the fixtures are regenerated.
+
+**Fixtures.** `tests/fixtures/extracted/` holds the live result for each of the 20 invoices
+in Batch 01 and 02 (ExtractionResult JSON, `APINBOX_00NN.json`), so later tasks can test end
+to end without the API. To regenerate them after a prompt change:
+
+```bash
+rm -rf cache runs/extracted
+ap-extract --inbox input_batches/Invoice_Batch_01
+ap-extract --inbox input_batches/Invoice_Batch_02_Rerun
+cp runs/extracted/*/APINBOX_*.json tests/fixtures/extracted/
+pytest tests/test_extract_fixtures.py
+```
+
+APINBOX_0019 has the same bytes as 0003, so it comes from the cache (`cache_hit: true`,
+no tokens) with its own file name.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, output folders, LLM model, log settings | `config/settings.yaml` |
+| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |

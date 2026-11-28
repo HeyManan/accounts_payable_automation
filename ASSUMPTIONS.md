@@ -408,3 +408,90 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     words (`and`). Commas, semicolons and colons around a component are always removed. A
     comma cannot be a config value because the literal scanner would then flag the
     thousands separator in money parsing.
+
+## Extraction (Task 5)
+
+58. **The schema sent to the API uses "" for null (deviation from the task).** The task
+    asked to send ExtractedInvoice's Task 2 schema as a strict schema. The API rejected it
+    twice. First: "too many parameters with union types (limit: 16)", because every field
+    is nullable (#17). After the text fields were made plain strings: "the compiled
+    grammar is too large". Probing showed that even 4 nullable booleans or 5 nullable
+    dates are too many, and one nullable object is fine. So `llm_schema()` derives a wire
+    schema from the Task 2 schema. Nullable text, amount, number and date fields become
+    strings where `""` means "not shown". Nullable booleans become `"true"` / `"false"` /
+    `""`. Only `pay_app` keeps null. Every field is still required, so nothing can be left
+    out silently. The Task 2 models already turn blank strings into `None` (#19) and parse
+    `"true"` and ISO dates, so the validated `ExtractedInvoice` is unchanged. `format: date`
+    is no longer enforced by the grammar: the description asks for YYYY-MM-DD, and pydantic
+    rejects anything else (then the retry runs). Strict outputs were kept instead of a
+    non-strict tool, because the grammar guarantees the structure.
+
+59. **Rotated text is separated from the page text.** The REPRINT and PAST DUE stamps are
+    characters drawn at 30°. In layout text their letters land inside other words
+    ("SubtotTal", "IRnc"), which would garble the model's input and the grounding check. A
+    character whose text matrix has a rotation or shear component is left out of the body
+    and listed after the page in drawing order, one run per orientation. This reads the
+    same printed text, only in a different place. Trailing spaces and runs of blank lines
+    in the layout text are removed (a page fell from about 5,100 to 1,700 characters).
+
+60. **What counts as a stamp, a revision and an attached waiver.** `stamps` holds stamped or
+    watermarked words (REPRINT, PAST DUE, COPY), not words of the document title: a
+    "REVISED INVOICE" title sets `revised: true` and leaves `stamps` empty (APINBOX_0018). A
+    reprint or past-due notice is not a revision. `lien_waiver_attached` is true only when
+    the waiver itself (its text) is in the document. "To follow under separate cover" is
+    false, and a document that does not mention a waiver is false, not null. Waiver type,
+    amount and through date are read from the waiver itself, and are empty when it is not
+    attached.
+
+61. **Grounding: what must appear in the text, and how it is compared.** Besides the invoice
+    number, the customer reference and the total (from the task), the replaced invoice
+    number and a credit's original invoice number are checked, because dedupe (Task 8)
+    relies on them. Identifiers are compared with all whitespace removed (layout extraction
+    adds and drops spaces) but with case kept. The total must equal, sign included, an
+    amount printed in the text. An amount is a number with decimals or a `$`, negative in
+    parentheses or with a minus sign. A credit read as +2160.00 when the document prints
+    ($2,160.00) therefore fails. In `pdf` input mode grounding still uses the pdfplumber
+    text, so a scanned PDF with no text layer always gets issues. In `text` mode such a PDF
+    is not sent at all (`unreadable`).
+
+62. **Extra checks beyond the task list.** Line 1 + line 2 = line 3 on a pay application
+    (the form prints "(1+2)"). The bill total equals the current payment due. Invoice
+    number and total must be read. An invoice or credit memo must have lines, each with an
+    amount. A value a check needs but was not read is itself an issue ("cannot check ...:
+    previous certificates not read"), never a pass. Not checked: qty × rate = amount, and
+    this-period work − retainage = payment due. A legitimate document can break those
+    (rounded unit prices, stored materials, retainage release), and a hold on a correct
+    document would be a false alarm.
+
+63. **Cache key and what is cached.** Besides file SHA-256, model and prompt hash (from the
+    task), the key includes the input mode and a hash of the output schema, because both
+    change what the model is asked. The prompt hash covers both prompt files (system and
+    retry). Only results with an invoice are cached. API errors, refusals and invalid
+    answers are tried again on the next run. A cache hit runs the checks again with the
+    current code, and reports 0 attempts and 0 tokens, because no request was made.
+    Identical bytes under another file name (APINBOX_0019 = 0003) is a cache hit. The
+    invoice then carries the new file name, so the duplicate stays traceable, and Task 8
+    sees two documents with the same SHA-256.
+
+64. **Retries.** API errors (429, 5xx, connection, timeout) are retried by the Anthropic SDK
+    with its exponential backoff (`llm.api_max_retries`), not by our own loop, so
+    `attempts` counts answers asked for, not HTTP retries. An invalid answer is asked again
+    in a fresh single-turn request with the document, the previous answer and the
+    validation errors (`llm.schema_retries`, default 1), not as a multi-turn reply. That
+    avoids replaying thinking blocks. A refusal is not retried. A cut-off answer
+    (`max_tokens`) is treated as invalid and retried.
+
+65. **Refusal fallback is on.** `llm.fallbacks: default` (beta
+    `server-side-fallback-2026-07-01`) lets the API rerun a declined request on a fallback
+    model in the same call. `served_model` records who answered (always `claude-opus-5-5`
+    in the live run). Set it to `null` to make a refusal a plain `llm_error` instead.
+
+66. **Notes and boilerplate.** `notes` keeps reviewer-relevant remarks verbatim, one per
+    printed sentence or line. It leaves out text with its own field (REMIT TO, a payment
+    instruction change), signature lines, courtesies ("Thank you!") and the small print
+    repeated on every page (the "FICTIONAL DATA" footer). Waiver page remarks are kept
+    ("Exceptions: Retainage withheld to date $35,250.00" on APINBOX_0003).
+
+67. **Credit memo number.** The credit memo's "Credit Memo No." (`CM-PBS-604102`) goes in
+    `invoice_no`, as the field description says ("invoice, credit memo or application
+    number"). The original invoice it credits is in `original_invoice_ref`.
