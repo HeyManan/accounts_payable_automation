@@ -9,7 +9,7 @@ task (what was asked, what the AI did, what was corrected). The prompts themselv
 | Tool | Used for |
 |---|---|
 | **Claude Code** (model Claude Opus 5.5), in VS Code | Building: reading the source documents, writing the code, config, tests and docs, running the tests and the tool, committing on the task branch |
-| **A separate Claude chat** | Brainstorming the design and the task breakdown, and writing each task prompt before it was sent to Claude Code ([transcript](docs/ai_prompts/brainstorming.md)) |
+| **A separate Claude chat** | Brainstorming the design and the task breakdown, and writing each task prompt before it was sent to Claude Code |
 | **Claude Opus 5.5 through the API** | Inside the tool only: reading invoice PDFs into JSON (Task 5). It makes no decisions |
 
 **Working method.**

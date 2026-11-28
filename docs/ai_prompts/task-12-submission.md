@@ -136,7 +136,6 @@ separately.
      absolute path under /Users/.
    - If a task's session can't be found, or one session covered two tasks, say so instead of
      guessing. Keep the existing task-12 file's content and add its follow-ups.
-   - Leave docs/ai_prompts/brainstorming.md as a placeholder; I'll add it from another chat.
 
 5. CLAUDE.md updates
    - cache/ is committed so the evidence can be reproduced offline; runs/ and state/ stay ignored.
