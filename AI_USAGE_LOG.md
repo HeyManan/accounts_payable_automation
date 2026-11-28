@@ -773,3 +773,16 @@ the final README, SUMMARY and this log ([prompt](docs/ai_prompts/task-12-submiss
   expected outcome of each invoice, the Policy §12 routes), so after a real rule change the
   full `pytest` fails by design. `docs/RULE_CHANGES.md` says so and gives the procedure
   (`ap-runs`, reset, rerun, diff).
+- The fresh-clone check found a flaw in the new scanner tests. With the tolerance changed
+  to $5,000, the planted-threshold cases failed, because they wrote `500.00` as a
+  literal. They now take the thresholds from `rules.yaml`. The same check measured how
+  many policy-pinned tests a real rule change trips, and `docs/RULE_CHANGES.md` now gives
+  the numbers.
+
+**Final check.** In a fresh clone of the branch: the README setup (`python3.12 -m venv`,
+`pip install -e ".[dev]"`) worked as written. `pytest`: 973 passed, with no `.env` and no
+API key. `pyflakes src tests` is clean. The three evidence runs (`ap-reset-state
+--confirm`, then Batch 01, Batch 01 again, Batch 02, all `--offline`, `ANTHROPIC_API_KEY`
+unset) made 0 API calls, and all 12 CSVs are identical to `evidence/` apart from the run
+IDs. A secret scan of every tracked file and the git history found no key (the only match
+is the `sk-ant-...` placeholder in the README).
