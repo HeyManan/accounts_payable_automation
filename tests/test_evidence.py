@@ -50,6 +50,7 @@ def replay(tmp_path_factory) -> list[Path]:
     return dirs
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("n", range(len(SEQUENCE)))
 def test_csvs_match_the_committed_evidence(replay, n: int) -> None:
     config = load_config(SETTINGS, RULES)

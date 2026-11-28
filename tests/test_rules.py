@@ -173,6 +173,7 @@ EXPECTED_HOLDS = {
 ALL = [f"{n:04d}" for n in range(1, 21)]
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name", ALL)
 def test_fixture_holds(run, name: str) -> None:
     """Every document gets exactly the expected holds (duplicates are Task 8)."""
@@ -181,6 +182,7 @@ def test_fixture_holds(run, name: str) -> None:
     assert r.summary.held == (name in EXPECTED_HOLDS)
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name", [n for n in ALL if n not in EXPECTED_HOLDS and n != "0014"])
 def test_clean_fixtures_pass_every_check(run, name: str) -> None:
     r = run(name)
@@ -189,6 +191,7 @@ def test_clean_fixtures_pass_every_check(run, name: str) -> None:
     assert r.summary.primary_route is None and r.summary.codes == []
 
 
+@pytest.mark.snapshot
 def test_0001_over_po(run, config) -> None:
     r = run("0001")
     c = r.hold_for("over_po")
@@ -201,6 +204,7 @@ def test_0001_over_po(run, config) -> None:
     assert r.summary.confidence == "high"
 
 
+@pytest.mark.snapshot
 def test_0004_new_vendor_and_bill_to(run, config) -> None:
     r = run("0004")
     assert "Brightline Landscape Design LLC" in r.hold_for("new_vendor").reason
@@ -214,6 +218,7 @@ def test_0004_new_vendor_and_bill_to(run, config) -> None:
     assert r.summary.routes == [route(config, "new_vendor"), route(config, "other")]
 
 
+@pytest.mark.snapshot
 def test_0006_bank_change(run, config) -> None:
     r = run("0006")
     c = r.hold_for("bank_change")
@@ -324,6 +329,7 @@ def test_from_invoice_and_plus(run, history: HistoryBillings) -> None:
     assert history.billed_against("PO2410315-008") == Decimal("168450.00")  # unchanged
 
 
+@pytest.mark.snapshot
 def test_from_invoice_needs_a_vendor(run) -> None:
     r = run("0004")
     with pytest.raises(ValueError, match="needs a vendor"):
@@ -333,6 +339,7 @@ def test_from_invoice_needs_a_vendor(run) -> None:
 # --- over PO -------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_over_po_counts_bills_entered_earlier_in_the_run(run, history) -> None:
     credit_run = run("0011")
     prior = history.plus(from_invoice(credit_run.invoice, credit_run.match))
@@ -347,6 +354,7 @@ def _run_bill(amount: str, doc_no: str = "PO2410315-008", vendor: str = "V1004")
                      amount=Decimal(amount))
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("adjust, held", [("-3052.07", False), ("-3052.06", True)])
 def test_exactly_the_tolerance_over_is_not_held(run, history, adjust: str, held: bool) -> None:
     """ASSUMPTIONS #1: "more than $500" means strictly greater; $500.00 over passes."""
@@ -527,6 +535,7 @@ def test_lien_waiver_applies_to_is_config(run, config, ref) -> None:
 # --- insurance -----------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("changes, text", [
     ({"coi_expiration": None, "coi_note": None}, "blank in the vendor master"),
     ({"coi_expiration": None, "coi_note": "pending"}, "COI date unreadable"),
@@ -544,6 +553,7 @@ def test_coi_on_the_bill_date_passes_and_na_passes(run, ref) -> None:
     assert na.check(rl.INSURANCE).passed and "not applicable" in na.check(rl.INSURANCE).reason
 
 
+@pytest.mark.snapshot
 def test_coi_applies_to_pay_applications_only(run, ref, config) -> None:
     expired = with_vendor(ref, "V1004", coi_expiration=date(2026, 1, 1))
     assert run("0001", ref=expired).hold_for("coi_expired")
@@ -600,6 +610,7 @@ def test_service_fee_components_must_match(run) -> None:
 # --- bill date period ----------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_future_dated_bill_is_held(run, config) -> None:
     r = run(edit(inv("0005"), invoice_date="2026-11-05"))
     c = r.hold_for("other")
@@ -802,6 +813,7 @@ def test_summary_route_priority_is_config(run, config) -> None:
     assert s.codes == ["COI", "LIEN"] and s.primary_key == "coi_expired"
 
 
+@pytest.mark.snapshot
 def test_one_log_event_per_document(config, ref, index, history, tmp_path: Path) -> None:
     log = ExecutionLogger(tmp_path / "log.jsonl", "run-1")
     r = extraction("0001")

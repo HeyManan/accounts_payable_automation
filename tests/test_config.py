@@ -72,6 +72,7 @@ def test_real_config_loads(config: Config) -> None:
     assert config.rules.exception_codes.duplicate.code
 
 
+@pytest.mark.snapshot
 def test_exception_codes_match_policy(config: Config) -> None:
     """Policy §12: nine codes, each with a meaning and a route, keyed by purpose."""
     codes = config.rules.exception_codes
@@ -92,6 +93,7 @@ def test_exception_codes_match_policy(config: Config) -> None:
         assert entry.meaning and entry.route
 
 
+@pytest.mark.snapshot
 def test_money_values_are_decimal(config: Config) -> None:
     tolerance = config.rules.po_matching.over_po_tolerance
     assert isinstance(tolerance, Decimal)
@@ -273,6 +275,7 @@ def test_unknown_rounding_mode_is_rejected(tmp_path: Path) -> None:
     assert "rounding.mode" in str(exc.value)
 
 
+@pytest.mark.snapshot
 def test_future_dated_action_default_and_values(config: Config, tmp_path: Path) -> None:
     assert config.rules.periods.future_dated_action == "hold"
     data = _raw(RULES)
@@ -479,6 +482,7 @@ def test_requires_purchase_doc_is_required(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_rule_check_settings_load() -> None:
     config = load_config(SETTINGS, RULES)
     r = config.rules

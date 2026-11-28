@@ -131,6 +131,7 @@ def runs(ref, index, config, tmp_path_factory) -> dict[str, Any]:
                 log_path=log_path, prior=prior)
 
 
+@pytest.mark.snapshot
 def test_run_1_statuses(runs) -> None:
     run1 = runs["run1"]
     assert sorted(n for n, o in run1.items() if o.record.status == "ENTERED") == ENTERED_RUN_1
@@ -170,6 +171,7 @@ def test_run_1_recurring_same_amount_is_not_a_duplicate(runs, name: str) -> None
     assert o.dup.passed and o.record.status == "ENTERED"
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name", ENTERED_RUN_1)
 def test_rerun_entered_documents_are_dup_from_the_ledger(runs, name: str) -> None:
     o = runs["rerun"][name]
@@ -186,6 +188,7 @@ def test_rerun_history_duplicates_stay_dup(runs, name: str) -> None:
     assert o.keys == {"duplicate"} and o.dup.details["found"]["source"] == "history"
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name", HELD_RUN_1)
 def test_rerun_held_documents_are_checked_again(runs, config, name: str) -> None:
     o = runs["rerun"][name]
@@ -209,6 +212,7 @@ def test_rerun_logs_one_dedupe_event_per_document(runs) -> None:
     assert by_doc["APINBOX_0001.pdf"]["details"]["invoice_key"] == "PBS604418"
 
 
+@pytest.mark.snapshot
 def test_batch_02(runs) -> None:
     b2 = runs["batch2"]
     assert b2["0016"].dup.passed and b2["0016"].record.status == "ENTERED"
@@ -246,6 +250,7 @@ def test_held_twice_lists_both_runs(runs, ref, config) -> None:
 # --- prior billings ----------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_prior_billings_after_the_credit(runs) -> None:
     prior = runs["prior"]  # history + the run 1 ledger
     assert prior.billed_against("PO2410315-008") == Decimal("168450.00") - Decimal("2160.00")
@@ -255,6 +260,7 @@ def test_prior_billings_after_the_credit(runs) -> None:
         ("CM-PBS-604102", Decimal("-2160.00"), "R1")]
 
 
+@pytest.mark.snapshot
 def test_prior_billings_include_run_1_entries(runs) -> None:
     for prior in (runs["prior"], runs["prior1"]):  # ledger, and in-run during run 1
         bills = {b.bill_no: b for b in prior.bills_against("PO2410315-014")}

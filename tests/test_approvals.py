@@ -53,12 +53,14 @@ def test_construction_primary_is_the_projects_tab_approver(ref, index, config) -
         "Project Manager, Pointe Grand Kingsland East"]
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("gross, vp", [("100000.00", False), ("100000.01", True)])
 def test_vp_construction_only_when_gross_exceeds_threshold(ref, index, config, gross, vp) -> None:
     got = approvers("0003", ref, index, config, gross, "90000.00")
     assert got == ([PM_COLUMBIA, "VP Construction"] if vp else [PM_COLUMBIA])
 
 
+@pytest.mark.snapshot
 def test_pay_app_basis_is_gross_before_retainage(ref, index, config) -> None:
     # gross 105,000 is over 100,000 although the payment due (94,500) is not
     basis = ap.basis_for(edit(inv("0003"), pay_app__total_this_period="105000.00",
@@ -132,6 +134,7 @@ def basis_notes(name: str, ref, index, config, gross: str, total: str | None = N
     return ap.approval_basis(invoice, match, config, basis)
 
 
+@pytest.mark.snapshot
 def test_basis_names_the_amount_and_the_threshold(ref, index, config) -> None:
     assert basis_notes("0003", ref, index, config, "148500.00", "133650.00") == [
         "VP Construction: gross work $148,500.00 exceeds $100,000.00"]
@@ -147,6 +150,7 @@ def test_basis_uses_the_bill_total_where_configured(ref, index, config) -> None:
         "Regional Property Manager: bill total $5,000.01 exceeds $5,000.00"]
 
 
+@pytest.mark.snapshot
 def test_basis_text_is_config(ref, index, config) -> None:
     changed = config.model_copy(update={"settings": config.settings.model_copy(update={
         "coding": config.settings.coding.model_copy(update={

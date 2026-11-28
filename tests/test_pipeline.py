@@ -197,6 +197,7 @@ RUN2_STILL_HELD = {k: v for k, v in RUN1_HELD.items() if "DUP" not in v}
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_run1_intacct_bills(run1) -> None:
     assert run1.intacct_docs() == [doc(n) for n in RUN1_INTACCT]
     assert len(run1.intacct()) == 11
@@ -206,10 +207,12 @@ def test_run1_entrata(run1) -> None:
     assert [r["SUPDOC_ID"] for r in run1.entrata()] == [doc("0008")]
 
 
+@pytest.mark.snapshot
 def test_run1_holds(run1) -> None:
     assert run1.held() == {doc(k): v for k, v in RUN1_HELD.items()}
 
 
+@pytest.mark.snapshot
 def test_run1_reasons(run1) -> None:
     assert "over the PO by $3,552.07" in run1.reasons("0001")
     assert "PO241088-022" in run1.reasons("0012")
@@ -224,6 +227,7 @@ def test_run1_info_0014_bill_to_correction(run1) -> None:
     assert "bill-to correction" in info[doc("0014")][cols["reasons"]]
 
 
+@pytest.mark.snapshot
 def test_run1_ledger(run1) -> None:
     assert [r.supdoc_id for r in run1.ledger] == [doc(n) for n in B01]
     entered = sorted(r.supdoc_id for r in run1.ledger if r.status == "ENTERED")
@@ -261,6 +265,7 @@ def config_headers(run1) -> dict[str, list[str]]:
             "entrata": header(run1.file("entrata_handoff"))}
 
 
+@pytest.mark.snapshot
 def test_run2_duplicates(run2) -> None:
     held = run2.held()
     assert sorted(k for k, v in held.items() if "DUP" in v) == [doc(n) for n in RUN2_DUP]
@@ -268,6 +273,7 @@ def test_run2_duplicates(run2) -> None:
         assert f"run {run2.ledger[0].run_id} from {doc(n)}" in run2.reasons(n), n
 
 
+@pytest.mark.snapshot
 def test_run2_still_held_with_previously_held_note(run2, run1) -> None:
     held = run2.held()
     for n, codes in RUN2_STILL_HELD.items():
@@ -275,6 +281,7 @@ def test_run2_still_held_with_previously_held_note(run2, run1) -> None:
         assert f"previously held in run {run1.manifest.run_id}" in run2.reasons(n), n
 
 
+@pytest.mark.snapshot
 def test_run2_0001_counts_the_0011_credit(run2) -> None:
     assert "over the PO by $1,392.07" in run2.reasons("0001")
 
@@ -297,6 +304,7 @@ def test_run3_intacct(run3) -> None:
     assert run3.entrata() == []
 
 
+@pytest.mark.snapshot
 def test_run3_duplicates_of_run1(run3) -> None:
     assert run3.held() == {doc(n): ["DUP"] for n in ("0017", "0019", "0020")}
     for dup, original in (("0017", "0010"), ("0019", "0003"), ("0020", "0005")):
@@ -315,6 +323,7 @@ def test_run3_ledger(run3, run2) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("index, docs, intacct, lines, entrata, held, dup, added", [
     (0, B01, 6, 11, 1, 8, 2, 15),
     (1, B01, 0, 0, 0, 15, 9, 15),
@@ -333,6 +342,7 @@ def test_manifest_counts(demo, index, docs, intacct, lines, entrata, held, dup, 
     assert m.files == list(demo["config"].settings.outputs.files.model_dump().values())
 
 
+@pytest.mark.snapshot
 def test_manifest_held_by_code_and_info(run1, run2) -> None:
     assert run1.manifest.counts.held_by_code == {
         "NEWVEND": 1, "BANKCHG": 1, "DUP": 2, "NOPO": 1, "UNAPPCO": 1, "LIEN": 2, "COI": 1,
@@ -362,6 +372,7 @@ def test_manifest_file_is_in_the_run_folder(run1) -> None:
     assert run1.manifest.run_id.endswith("_batch01")
 
 
+@pytest.mark.snapshot
 def test_cli_summary_lists_counts_folder_and_files(run1) -> None:
     text = run1.stdout
     assert f"run {run1.manifest.run_id} completed" in text
@@ -384,6 +395,7 @@ def test_execution_log_has_each_step(run1) -> None:
     assert {e["run_id"] for e in events} == {run1.manifest.run_id}
 
 
+@pytest.mark.snapshot
 def test_ap_runs_lists_the_three_runs(demo) -> None:
     code, stdout, _ = run_cli(cli.runs_main, "--settings", str(demo["settings"]),
                               "--rules", str(RULES))
@@ -431,6 +443,7 @@ def test_output_failure_keeps_an_existing_ledger(sandbox, monkeypatch) -> None:
     assert config.settings.ledger_path.read_bytes() == before
 
 
+@pytest.mark.snapshot
 def test_unexpected_error_holds_one_document_and_the_rest_process(sandbox, monkeypatch) -> None:
     settings, config = sandbox
     real = pl.match_invoice
@@ -519,6 +532,7 @@ def no_api(*args, **kwargs):
     raise AssertionError("the API client must not be made or called")
 
 
+@pytest.mark.snapshot
 def test_fully_cached_run_needs_no_api_key(tmp_path, monkeypatch) -> None:
     settings, config = no_key_sandbox(tmp_path / "nokey", monkeypatch)
     monkeypatch.setattr(pl, "make_client", no_api)
@@ -534,6 +548,7 @@ def test_fully_cached_run_needs_no_api_key(tmp_path, monkeypatch) -> None:
     assert (run.manifest.llm.calls, run.manifest.llm.cache_hits) == (0, 15)
 
 
+@pytest.mark.snapshot
 def test_cache_miss_without_api_key_holds_only_that_document(tmp_path, monkeypatch) -> None:
     settings, config = no_key_sandbox(tmp_path / "nokey", monkeypatch, skip=[doc("0002")])
     # 0002, not 0003: 0019 has the same bytes as 0003, so its fixture seeds the same entry

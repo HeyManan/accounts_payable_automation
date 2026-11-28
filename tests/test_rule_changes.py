@@ -33,6 +33,10 @@ from ap_automation.core.extract import (
 from ap_automation.core.reference import load_reference
 from tests.test_pipeline import FIXTURES, RULES, make_sandbox, run_cli
 
+# Every rehearsal compares a changed copy with a baseline run of the committed config, so the
+# whole module pins today's results (pytest -m "not snapshot" leaves it out).
+pytestmark = pytest.mark.snapshot
+
 RulesEdit = Callable[[dict[str, Any]], None]
 SheetEdit = Callable[[Any, Callable[[str], int]], None]   # (worksheet, column by field)
 

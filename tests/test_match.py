@@ -142,6 +142,7 @@ def test_0002_corporate_order_form(run) -> None:
     assert r.issues == []
 
 
+@pytest.mark.snapshot
 def test_0004_unknown_vendor_no_reference_bad_bill_to(run) -> None:
     r = run("0004")
     assert r.vendor_id is None and r.vendor_match_method == "none"

@@ -35,4 +35,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra --strict-markers"
+markers = [
+    "snapshot: pins today's expected result on the 20 sample invoices under the committed rules.yaml and master data; fails on purpose after a rule change (run `pytest -m \"not snapshot\"` then)",
+]

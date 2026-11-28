@@ -77,6 +77,7 @@ def test_run_completes_and_skips_only_lock_hidden_and_folders(mixed) -> None:
     assert m.counts.documents == len(REAL) + 1 + len(BAD)
 
 
+@pytest.mark.snapshot
 def test_real_invoices_are_entered(mixed) -> None:
     run = mixed["run1"]
     assert run.intacct_docs() == ["APINBOX_0002", "APINBOX_0003", "APINBOX_0010"]
@@ -110,12 +111,14 @@ def test_scan_is_sent_as_a_pdf_and_held_for_review(mixed) -> None:
     assert row[cols["invoice_no"]] == "CSS-88502"   # read from the image, shown for review
 
 
+@pytest.mark.snapshot
 def test_every_document_gets_a_ledger_record(mixed) -> None:
     run = mixed["run1"]
     assert len(run.ledger) == run.manifest.counts.documents
     assert run.manifest.ledger.held_added == len(BAD) + 1
 
 
+@pytest.mark.snapshot
 def test_rerun_offline_enters_nothing_and_holds_the_same_files(mixed) -> None:
     run = mixed["run2"]
     assert run.intacct() == [] and run.entrata() == []
