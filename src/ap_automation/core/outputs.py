@@ -60,6 +60,10 @@ INFO = "INFO"
 
 _FIRST_DATA_ROW = 2  # the template tabs have one header row
 
+# BillLine fields a line with a TASK_ID (cost code) must also have (Field_Guide: required
+# for HPC job cost lines, retainage lines included).
+TASK_COMPANIONS = ("project_id", "cost_type_id", "reference_no")
+
 
 class OutputError(ValueError):
     """The outputs cannot be written (template unreadable, inconsistent decisions)."""
@@ -235,9 +239,17 @@ def validate_bill_lines(decisions: Sequence[Decision], template: TemplateInfo,
             if refdata.is_gl_forbidden(rules, ln.acct_no):
                 errors.append(f"{where}: {header_of['acct_no']} {ln.acct_no} is a forbidden "
                               f"account")
-            if ln.task_id is not None and ln.cost_type_id is None:
-                errors.append(f"{where}: {header_of['task_id']} {ln.task_id} needs a "
-                              f"{header_of['cost_type_id']}")
+            # Row-level consistency only (Field_Guide "Conditional"): a cost code needs its
+            # project, cost type and reference; a project needs a cost code. Which lines
+            # are job cost is not decided here.
+            if ln.task_id is not None:
+                for name in TASK_COMPANIONS:
+                    if getattr(ln, name) is None:
+                        errors.append(f"{where}: {header_of['task_id']} {ln.task_id} needs a "
+                                      f"{header_of[name]}")
+            elif ln.project_id is not None:
+                errors.append(f"{where}: {header_of['project_id']} {ln.project_id} needs a "
+                              f"{header_of['task_id']}")
             for name in ("description", "line_memo"):
                 text = getattr(ln, name)
                 if len(text) > limit:

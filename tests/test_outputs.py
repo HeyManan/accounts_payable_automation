@@ -426,6 +426,9 @@ def _with_line(d: Decision, i: int, **changes: Any) -> Decision:
                                    "forbidden account"),
     ("0003", {"acct_no": "25010"}, "ACCT_NO 25010 is a forbidden account"),
     ("0003", {"cost_type_id": None}, "line 1: TASK_ID 03300 needs a COST_TYPE_ID"),
+    ("0003", {"project_id": None}, "line 1: TASK_ID 03300 needs a PROJECT_ID"),
+    ("0003", {"reference_no": None}, "line 1: TASK_ID 03300 needs a REFERENCE_NO"),
+    ("0003", {"task_id": None}, "line 1: PROJECT_ID 2410315 needs a TASK_ID"),
     ("0003", {"amount": D("148500.01")}, "AMOUNT lines add up to $133,650.01, not the amount "
                                          "owed $133,650.00"),
     ("0002", {"line_memo": "x" * 81}, "line 1: LINE_MEMO is 81 characters (max 80)"),
@@ -455,6 +458,23 @@ def test_every_failure_is_listed(decisions, ref, config, tmp_path) -> None:
         "APINBOX_0002 (bill LL-2026-1184) line 2: LINE_MEMO is 90 characters (max 80)",
         "APINBOX_0003 (bill GCP-0303) line 1: ACCT_NO 20000 is a forbidden account"]
     assert not any(tmp_path.iterdir())
+
+
+def test_retainage_line_needs_the_job_cost_fields_too(decisions, ref, config, tmp_path) -> None:
+    bad = _with_line(decisions["0003"], 1, project_id=None, cost_type_id=None,
+                     reference_no=None)  # line 2 is the 20500 retainage line
+    with pytest.raises(out.OutputValidationError) as err:
+        out.write_outputs([bad], tmp_path, config, ref)
+    where = "APINBOX_0003 (bill GCP-0303) line 2: TASK_ID 03300 needs a"
+    assert err.value.errors == [f"{where} PROJECT_ID", f"{where} COST_TYPE_ID",
+                                f"{where} REFERENCE_NO"]
+    assert not any(tmp_path.iterdir())
+
+
+def test_lines_without_cost_code_or_project_pass(decisions, ref, config, tmp_path) -> None:
+    d = decisions["0002"]  # corporate: PROJECT_ID, TASK_ID, COST_TYPE_ID blank
+    assert all(ln.task_id is None and ln.project_id is None for ln in d.bill_lines)
+    assert len(out.write_outputs([d], tmp_path, config, ref)) == 5
 
 
 def test_entrata_rows_must_add_up(decisions, ref, config, tmp_path) -> None:

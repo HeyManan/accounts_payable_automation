@@ -664,7 +664,8 @@ name is the vendor master name, or the name as printed when the vendor is unknow
 **Validation first.** Intacct rejects the whole file if any row fails, so before anything
 is written: every Field_Guide column marked Required is filled
 (`inputs.import_template.field_guide`), each bill's lines add up to its amount owed, no
-forbidden GL, TASK_ID always with COST_TYPE_ID, DESCRIPTION and LINE_MEMO within
+forbidden GL, a row with TASK_ID also has PROJECT_ID, COST_TYPE_ID and REFERENCE_NO
+(retainage lines too) and a row with PROJECT_ID has TASK_ID, DESCRIPTION and LINE_MEMO within
 `coding.max_text_length`, LINE_NO 1, 2, 3; Entrata rows add up to the amount. Any failure
 raises `OutputValidationError` listing every one, e.g. `APINBOX_0003 (bill GCP-0303) line
 1: ACCT_NO 20000 is a forbidden account`, and no file is written.

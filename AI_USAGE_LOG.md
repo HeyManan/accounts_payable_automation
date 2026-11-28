@@ -610,3 +610,7 @@ validation of the import file only. Tests on Decisions built from the committed 
 - The Entrata_Handoff tab has two notes under its header; filling from row 2 would have
   overwritten them once there were three rows, so rows are inserted above them instead.
 - Decisions recorded in ASSUMPTIONS #124-131.
+- Follow-up before merge (asked by the user): the pre-write validation now also checks the
+  job cost fields row by row (TASK_ID needs PROJECT_ID, COST_TYPE_ID and REFERENCE_NO;
+  PROJECT_ID needs TASK_ID), still without deciding which lines are job cost. 5 tests,
+  including the retainage line. #126 updated.

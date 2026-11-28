@@ -996,14 +996,19 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
 
 126. **What the writer validates.** Before anything is written, as the task listed: every
      Field_Guide column marked `Required: Yes` is filled, each bill's lines add up to the
-     decision's amount owed, no line uses a forbidden GL (`gl.forbidden_accounts`), TASK_ID
-     always has COST_TYPE_ID, and DESCRIPTION and LINE_MEMO fit `coding.max_text_length`.
-     Also LINE_NO runs 1, 2, 3 within each bill, rows belong to entered decisions, and each
-     document's Entrata rows add up to its amount with descriptions that fit. Every failure
-     is collected (bill, line, field) and the whole set is raised in document order, so one
-     run shows all of them. The "Conditional" job cost rules (PROJECT_ID, TASK_ID and
-     REFERENCE_NO on HPC job cost) are not checked again here: coding enforces them
-     (#121) and the writer does not decide which lines are job cost.
+     decision's amount owed, no line uses a forbidden GL (`gl.forbidden_accounts`), and
+     DESCRIPTION and LINE_MEMO fit `coding.max_text_length`. Also LINE_NO runs 1, 2, 3
+     within each bill, rows belong to entered decisions, and each document's Entrata rows
+     add up to its amount with descriptions that fit. Every failure is collected (bill,
+     line, field) and the whole set is raised in document order, so one run shows all of
+     them.
+     **Job cost fields (updated before merge).** The Field_Guide's "Conditional" fields are
+     checked row by row for consistency, without deciding which lines are job cost: a row
+     with a TASK_ID (cost code) must also have PROJECT_ID, COST_TYPE_ID and REFERENCE_NO
+     ("required for HPC job cost lines, including retainage lines"), and a row with a
+     PROJECT_ID must have a TASK_ID. A corporate row with none of them passes. Whether a
+     construction line is missing all of them at once is coding's check (#121), because
+     only coding knows the category.
 
 127. **Exception log rows.** A held document is one row, status `HOLD`: codes in
      `route_priority` order; one reason per failed HOLD check, in the same order (check
