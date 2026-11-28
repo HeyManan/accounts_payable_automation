@@ -395,22 +395,26 @@ def check_match_issues(ctx: CheckContext) -> list[CheckResult]:
 
 def check_bill_to_correction(ctx: CheckContext) -> CheckResult:
     """Addressed to another Hillpointe entity: posted to the right one and noted, when the
-    purchase document identifies the project (Policy §2)."""
-    m = ctx.match
+    matched purchase document identifies the project (Policy §2). A PO, a subcontract and a
+    service agreement (which names the property) all do (ASSUMPTIONS #83)."""
+    m, doc = ctx.match, ctx.purchase_doc
     if m.bill_to_corrected_from is None:
         return passed(BILL_TO_CORRECTION, "bill-to agrees with the posting entity"
                       if m.bill_to_valid else "no bill-to correction")
     addressed = refdata.entity(ctx.ref, m.bill_to_corrected_from)
     name = f"{addressed.legal_name} ({addressed.entity_id})" if addressed else m.bill_to_corrected_from
-    if m.purchase_doc_no is None:
+    if doc is None or doc.project_id is None:
         return hold(BILL_TO_CORRECTION, K_OTHER,
-                    f"addressed to {name} but posting to {m.posting_entity}, and no PO or "
-                    f"subcontract identifies the project (Policy §2 allows the correction only "
-                    f"then)", addressed_to=m.bill_to_corrected_from, posted_to=m.posting_entity)
+                    f"addressed to {name} but posting to {m.posting_entity}, and no PO, "
+                    f"subcontract or service agreement identifies the project (Policy §2 "
+                    f"allows the correction only then)",
+                    addressed_to=m.bill_to_corrected_from, posted_to=m.posting_entity)
+    kind = doc.doc_type.replace("_", " ")
     return info(BILL_TO_CORRECTION,
-                f"addressed to {name}, posted to {m.posting_entity} per {m.purchase_doc_no} "
-                f"(Policy §2 bill-to correction)",
-                addressed_to=m.bill_to_corrected_from, posted_to=m.posting_entity)
+                f"addressed to {name}, posted to {m.posting_entity} per {kind} {doc.doc_no} "
+                f"(project {doc.project_id}; Policy §2 bill-to correction)",
+                addressed_to=m.bill_to_corrected_from, posted_to=m.posting_entity,
+                purchase_doc=doc.doc_no)
 
 
 # ---------------------------------------------------------------------------

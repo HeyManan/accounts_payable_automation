@@ -269,7 +269,7 @@ def test_0014_bill_to_correction_is_info_only(run) -> None:
     assert r.holds == []
     (note,) = r.failed
     assert (note.check, note.severity, note.exception_key) == (rl.BILL_TO_CORRECTION, "INFO", None)
-    assert "Hillpointe, LLC (HLLC)" in note.reason and "posted to HPC per PO241088-031" in note.reason
+    assert "Hillpointe, LLC (HLLC)" in note.reason and "posted to HPC per purchase order PO241088-031" in note.reason
     assert r.summary.info == [note.reason] and not r.summary.held
 
 
@@ -737,7 +737,24 @@ def test_bill_to_correction_without_a_po_holds(run) -> None:
     r = run(edit(inv("0002"), bill_to_name="Hillpointe Construction, LLC"))
     assert r.match.bill_to_corrected_from == "HPC" and r.match.purchase_doc_no is None
     c = r.check(rl.BILL_TO_CORRECTION)
-    assert c.exception_key == "other" and "no PO or subcontract identifies the project" in c.reason
+    assert c.exception_key == "other"
+    assert "no PO, subcontract or service agreement identifies the project" in c.reason
+
+
+def test_bill_to_correction_with_a_service_agreement_is_info(run, config) -> None:
+    """A service agreement names the property, like a PO names the project (§2): a
+    stabilized invoice addressed to the wrong Hillpointe entity is corrected, not held."""
+    r = run(edit(inv("0008"), bill_to_name="Hillpointe Corporate Management, LLC",
+                 bill_to_care_of=None))
+    assert (r.match.purchase_doc_type, r.match.posting_entity, r.match.bill_to_corrected_from) == (
+        "service_agreement", "PGATH", "HCM")
+    assert r.holds == []
+    (note,) = r.failed
+    assert (note.check, note.severity, note.exception_key) == (rl.BILL_TO_CORRECTION, "INFO", None)
+    assert "addressed to Hillpointe Corporate Management, LLC (HCM)" in note.reason
+    assert "posted to PGATH per service agreement SA-PGATH-2026 (project 310522" in note.reason
+    assert note.details["purchase_doc"] == "SA-PGATH-2026"
+    assert not r.summary.held and r.summary.info == [note.reason]
 
 
 def test_unusable_purchase_doc_holds(run, index) -> None:
