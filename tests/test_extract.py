@@ -36,6 +36,7 @@ from ap_automation.core.extract import (
 )
 from ap_automation.log import ExecutionLogger
 from ap_automation.models import ExtractedInvoice
+from tests import bad_inputs as bad
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = REPO_ROOT / "config" / "settings.yaml"
@@ -314,6 +315,73 @@ def test_unreadable_pdf_is_reported_without_calling_the_api(
     result = extract_invoice(broken, config, FakeClient(), cache_dir=tmp_path / "c")
     assert result.invoice is None and result.attempts == 0
     assert [i.kind for i in result.issues] == ["unreadable"]
+
+
+BAD_FILES = {
+    "notes.txt": (bad.make_not_pdf, "not a PDF: 'notes.txt' is a .txt file"),
+    "INVOICE": (bad.make_not_pdf, "is a file with no extension"),
+    "empty.pdf": (bad.make_empty, "empty file (0 bytes)"),
+    "renamed.pdf": (bad.make_not_pdf, "named like a PDF but its content is not one"),
+    "damaged.pdf": (bad.make_damaged, "the PDF is damaged and cannot be read"),
+    "locked.pdf": (lambda p: bad.make_password_protected(p), "password-protected"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BAD_FILES))
+def test_bad_file_is_held_with_a_clear_reason(config: Config, tmp_path: Path, name: str) -> None:
+    make, expected = BAD_FILES[name]
+    path = make(tmp_path / name)
+    client = FakeClient()   # any call would fail the test
+    result = extract_invoice(path, config, client, cache_dir=tmp_path / "c")
+    assert result.invoice is None and result.attempts == 0 and client.calls == []
+    assert [i.kind for i in result.issues] == ["unreadable"]
+    assert expected in result.issues[0].message
+    assert "AP to" in result.issues[0].message   # says what to do next
+
+
+def test_pdf_named_in_upper_case_is_read(config: Config, tmp_path: Path) -> None:
+    upper = tmp_path / "APINBOX_0001.PDF"
+    shutil.copyfile(pdf(config, "APINBOX_0001.pdf"), upper)
+    result = extract_invoice(upper, config, FakeClient(reply(wire_answer("APINBOX_0001"))),
+                             cache_dir=tmp_path / "c")
+    assert result.ok and result.input_mode == "text"
+
+
+def test_scanned_pdf_is_sent_as_a_pdf(config: Config, tmp_path: Path) -> None:
+    """No text layer: the document goes as a PDF block (not empty text), the result says so,
+    and the one issue is `scanned`: the values cannot be grounded in document text."""
+    assert config.settings.llm.input_mode == "text"
+    scan = bad.make_scan(pdf(config, "APINBOX_0008.pdf"), tmp_path / "scan_0008.pdf")
+    assert not ex.has_text_layer(read_pdf_text(scan))
+    client = FakeClient(reply(wire_answer("APINBOX_0008")))
+    log = ExecutionLogger(tmp_path / "log.jsonl", "R1")
+    result = extract_invoice(scan, config, client, cache_dir=tmp_path / "c", logger=log)
+    (block,) = client.calls[0]["messages"][0]["content"]
+    assert block["type"] == "document"
+    assert base64.b64decode(block["source"]["data"]) == scan.read_bytes()
+    assert result.invoice is not None and result.scanned and result.input_mode == "pdf"
+    assert [i.kind for i in result.issues] == ["scanned"]
+    assert "compare the extracted values with the PDF" in result.issues[0].message
+    (event,) = [json.loads(line) for line in log.path.read_text().splitlines()]
+    assert event["result"] == "WARN"
+    assert event["details"]["scanned"] is True and event["details"]["input_mode"] == "pdf"
+    # Cached under the pdf mode: a second read makes no call and gives the same issue.
+    again = extract_invoice(scan, config, FakeClient(), cache_dir=tmp_path / "c")
+    assert again.cache_hit and again.scanned and [i.kind for i in again.issues] == ["scanned"]
+
+
+def test_scanned_pdf_still_gets_the_arithmetic_checks(config: Config, tmp_path: Path) -> None:
+    scan = bad.make_scan(pdf(config, "APINBOX_0008.pdf"), tmp_path / "scan.pdf")
+    client = FakeClient(reply(wire_answer("APINBOX_0008", total="9999.00")))
+    result = extract_invoice(scan, config, client, cache_dir=tmp_path / "c")
+    assert sorted({i.kind for i in result.issues}) == ["arithmetic", "scanned"]
+
+
+def test_scanned_pdf_offline_without_cache_is_not_sent(config: Config, tmp_path: Path) -> None:
+    scan = bad.make_scan(pdf(config, "APINBOX_0008.pdf"), tmp_path / "scan.pdf")
+    result = extract_invoice(scan, config, None, cache_dir=tmp_path / "c", offline=True)
+    assert result.invoice is None and result.scanned and [i.kind for i in result.issues] == \
+        ["offline"]
 
 
 def test_checks_run_on_the_answer(config: Config, tmp_path: Path) -> None:

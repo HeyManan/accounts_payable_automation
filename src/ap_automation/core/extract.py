@@ -6,9 +6,15 @@
     result.issues    # anything that means the pipeline must hold the document (OTHER)
 
 What it does, in order:
+0. Check the file: a file that is not named like a PDF (settings inputs.invoice_glob, case
+   ignored), is empty, does not hold a PDF, is password-protected or damaged gets an
+   `unreadable` issue naming the problem, and the model is not asked.
 1. Read the PDF's text with pdfplumber, layout kept, every page (lien waiver pages too).
    Characters drawn at an angle (REPRINT / PAST DUE stamps) are taken out of the page body,
    where they would land inside other words, and listed after the page as rotated text.
+   A PDF with no text layer (a scan) is sent as the PDF itself (input mode pdf) whatever
+   llm.input_mode says, and gets a `scanned` issue: what the model read from the image
+   cannot be checked against document text, so a person must compare it with the PDF.
 2. Look in the cache (settings outputs.cache_dir), keyed by file SHA-256 + model + prompt
    hash + input mode + schema hash. A hit reuses the saved answer without calling the API.
 3. Otherwise ask the model: the prompt file (settings llm.prompt_file) is the system
@@ -30,6 +36,7 @@ The model extracts what is printed and decides nothing: no matching, rules or co
 from __future__ import annotations
 
 import base64
+import fnmatch
 import hashlib
 import json
 import os
@@ -44,6 +51,8 @@ from typing import Any, Literal
 
 import anthropic
 import pdfplumber
+from pdfminer.pdfdocument import PDFEncryptionError
+from pdfplumber.utils.exceptions import PdfminerException
 from pydantic import NonNegativeInt, ValidationError
 
 from ap_automation.config import Config, LLMSettings
@@ -66,7 +75,8 @@ InputMode = Literal["text", "pdf"]
 # What kind of problem an issue is. Internal labels, not exception codes: the pipeline maps
 # any issue to the configured OTHER exception.
 IssueKind = Literal[
-    "unreadable",      # the PDF's text could not be read
+    "unreadable",      # not a PDF, empty, password-protected or damaged: nothing could be read
+    "scanned",         # no text layer: read from the image, so nothing could be grounded
     "llm_error",       # API error after retries, or the model declined
     "invalid_answer",  # no schema-valid answer after the allowed retries
     "missing",         # a value every bill needs was not found (invoice no, total, lines)
@@ -81,6 +91,16 @@ IssueKind = Literal[
 # The issue an offline run gives a document with no cached result (Task 11, ap-run --offline).
 OFFLINE_MESSAGE = ("not extracted: offline run, and there is no cached extraction of this "
                    "file for the current model, prompt, input mode and schema")
+
+# The input mode a PDF with no text layer is sent in, whatever llm.input_mode says.
+SCANNED_MODE: InputMode = "pdf"
+SCANNED_MESSAGE = (
+    "scanned PDF with no text layer: the model read it from the page image (sent as a PDF), "
+    "so the invoice number, references and total could not be checked against the document "
+    "text; AP to compare the extracted values with the PDF before entering it")
+
+PDF_SIGNATURE = b"%PDF-"   # a PDF file starts with this (within its first SIGNATURE_WINDOW bytes)
+SIGNATURE_WINDOW = 1024
 
 
 class ExtractionError(Exception):
@@ -116,7 +136,8 @@ class ExtractionResult(DataModel):
 
     `attempts` and `usage` count the API requests made for this result (0 on a cache hit).
     `model` is the configured model; `served_model` is the one that answered (differs only
-    if the refusal fallback ran).
+    if the refusal fallback ran). `input_mode` is the mode this document was sent in:
+    `pdf` for a scan (`scanned`, no text layer) even when settings say text.
     """
 
     source_file: str
@@ -129,6 +150,7 @@ class ExtractionResult(DataModel):
     served_model: str | None = None
     prompt_hash: Sha256
     input_mode: InputMode
+    scanned: bool = False
     cache_hit: bool
     duration_ms: NonNegativeInt
 
@@ -195,6 +217,38 @@ def read_pdf_text(path: Path) -> list[PageText]:
             rotated = _rotated_runs(ch for ch in page.chars if _is_rotated(ch))
             pages.append(PageText(body=_clean_layout(body), rotated=rotated))
     return pages
+
+
+def file_problem(path: Path, invoice_glob: str) -> str | None:
+    """Why a file cannot be read as a PDF before opening it, or None. Case is ignored in the
+    name, so `INVOICE.PDF` is a PDF; the content must start like a PDF."""
+    if not fnmatch.fnmatch(path.name.casefold(), invoice_glob.casefold()):
+        kind = f"a {path.suffix} file" if path.suffix else "a file with no extension"
+        return (f"not a PDF: {path.name!r} is {kind}, and only PDF invoices are read "
+                f"(inputs.invoice_glob {invoice_glob!r}); AP to get the document as a PDF")
+    with path.open("rb") as fh:
+        head = fh.read(SIGNATURE_WINDOW)
+    if not head:
+        return "empty file (0 bytes): there is nothing to read; AP to ask the sender to resend it"
+    if PDF_SIGNATURE not in head:
+        return (f"not a PDF: {path.name!r} is named like a PDF but its content is not one "
+                f"(damaged, or another kind of file renamed); AP to ask the sender to resend it")
+    return None
+
+
+def unreadable_reason(exc: Exception) -> str:
+    """A reviewer's reason for a PDF that pdfplumber could not open or read."""
+    inner = exc.args[0] if isinstance(exc, PdfminerException) and exc.args else exc
+    if isinstance(inner, PDFEncryptionError):  # includes a wrong or missing password
+        return ("the PDF is password-protected (or encrypted in a way that cannot be opened); "
+                "AP to ask the vendor for an unprotected copy")
+    detail = f"{type(inner).__name__}: {inner}" if str(inner) else type(inner).__name__
+    return f"the PDF is damaged and cannot be read ({detail}); AP to ask the sender to resend it"
+
+
+def has_text_layer(pages: Sequence[PageText]) -> bool:
+    """False for a scan: no page has any text in its body."""
+    return any(page.body.strip() for page in pages)
 
 
 def render_text(pages: Sequence[PageText]) -> str:
@@ -618,14 +672,18 @@ def check_grounding(inv: ExtractedInvoice, text: str) -> list[ExtractionIssue]:
     return issues
 
 
-def check_invoice(inv: ExtractedInvoice, text: str) -> list[ExtractionIssue]:
-    """All post-extraction checks. An empty list means nothing to hold the document for."""
+def check_invoice(inv: ExtractedInvoice, text: str, scanned: bool = False) -> list[ExtractionIssue]:
+    """All post-extraction checks. An empty list means nothing to hold the document for.
+
+    A scan has no text to ground against: grounding is replaced by one `scanned` issue,
+    and the arithmetic checks still run."""
+    grounding = [_issue("scanned", SCANNED_MESSAGE)] if scanned else check_grounding(inv, text)
     return [
         *check_required(inv),
         *check_arithmetic(inv),
         *check_pay_app(inv),
         *check_lien_waiver(inv),
-        *check_grounding(inv, text),
+        *grounding,
     ]
 
 
@@ -757,24 +815,39 @@ def extract_invoice(
             log_result(logger, result)
         return result
 
+    def unreadable(reason: str) -> ExtractionResult:
+        return finish(invoice=None, attempts=0, cache_hit=False,
+                      issues=[_issue("unreadable", reason)])
+
+    try:
+        problem = file_problem(path, config.settings.inputs.invoice_glob)
+    except OSError as exc:
+        return unreadable(f"cannot read the file: {type(exc).__name__}: {exc}")
+    if problem is not None:
+        return unreadable(problem)
     try:
         pages = read_pdf_text(path)
         text = render_text(pages)
         pdf_bytes = path.read_bytes()
     except Exception as exc:  # pdfplumber raises several types for a bad file
-        return finish(invoice=None, attempts=0, cache_hit=False, issues=[
-            _issue("unreadable", f"cannot read the PDF: {type(exc).__name__}: {exc}")
-        ])
+        return unreadable(unreadable_reason(exc))
+    if not pages:
+        return unreadable("the PDF has no pages; AP to ask the sender to resend it")
 
-    cached_at = cache_path(folder, sha, llm.model, prompt.sha256, llm.input_mode,
-                           schema_hash(schema))
+    # A scan (no text layer) is sent as the PDF itself, so the model reads the page image.
+    scanned = not has_text_layer(pages)
+    mode: InputMode = SCANNED_MODE if scanned else llm.input_mode
+    base.update(input_mode=mode, scanned=scanned)
+
+    cached_at = cache_path(folder, sha, llm.model, prompt.sha256, mode, schema_hash(schema))
     cached = load_cached(cached_at)
     if cached is not None and cached.invoice is not None:
         # The entry may come from another file with the same bytes (a resent duplicate):
         # the invoice must name this file.
         invoice = cached.invoice.model_copy(update={"source_file": path.name})
         return finish(invoice=invoice, attempts=0, cache_hit=True,
-                      served_model=cached.served_model, issues=check_invoice(invoice, text))
+                      served_model=cached.served_model,
+                      issues=check_invoice(invoice, text, scanned))
 
     if offline:
         return finish(invoice=None, attempts=0, cache_hit=False,
@@ -785,18 +858,13 @@ def extract_invoice(
                           f"extraction of this file for the current model, prompt, input "
                           f"mode and schema")])
 
-    if llm.input_mode == "text" and not any(p.body.strip() for p in pages):
-        return finish(invoice=None, attempts=0, cache_hit=False, issues=[
-            _issue("unreadable", "the PDF has no text layer (scanned image?)")
-        ])
-
     attempts = _Attempts()
     invoice, issues = _ask_model(
-        client, llm, prompt, schema, document_content(llm.input_mode, text, pdf_bytes),
+        client, llm, prompt, schema, document_content(mode, text, pdf_bytes),
         path.name, sha, attempts,
     )
     if invoice is not None:
-        issues = check_invoice(invoice, text)
+        issues = check_invoice(invoice, text, scanned)
     result = finish(invoice=invoice, attempts=attempts.count, usage=attempts.usage,
                     served_model=attempts.served_model, cache_hit=False, issues=issues)
     if invoice is not None:
@@ -817,6 +885,7 @@ def log_result(logger: ExecutionLogger, result: ExtractionResult) -> None:
         "served_model": result.served_model,
         "prompt_hash": result.prompt_hash,
         "input_mode": result.input_mode,
+        "scanned": result.scanned,
         "cache_hit": result.cache_hit,
         "attempts": result.attempts,
         "input_tokens": result.usage.input_tokens,
