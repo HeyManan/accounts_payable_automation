@@ -651,3 +651,29 @@ def test_approval_basis_settings_are_validated(tmp_path: Path, key: str, value: 
     _set(data, key, value)
     with pytest.raises(ConfigError, match=re.escape(error)):
         load_config(_write_settings(tmp_path, data), RULES)
+
+
+# ---------------------------------------------------------------------------
+# output files and report settings (Task 10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key, value, error", [
+    ("outputs.files.approvals", "exception_log.csv", "output file names must be different"),
+    ("outputs.files.intacct_import", "sub/intacct.csv", "plain file name"),
+    ("reports.csv_encoding", "utf-99", "unknown text encoding"),
+    ("reports.hold_reason_format", "{code} {why}", "unknown placeholders ['why']"),
+    ("reports.doc_type_labels", {"invoice": "Invoice"}, "needs exactly the keys"),
+    ("reports.exception_log_columns", {"status": "Status"}, "columns must be exactly"),
+    ("reports.approvals_columns.approvers", "Amount", "headers must be filled and different"),
+    ("inputs.import_template.field_guide.required_values", [], "at least 1"),
+])
+def test_output_settings_are_validated(tmp_path: Path, key: str, value: Any, error: str) -> None:
+    data = _raw(SETTINGS)
+    _set(data, key, value)
+    with pytest.raises(ConfigError, match=re.escape(error)):
+        load_config(_write_settings(tmp_path, data), RULES)
+
+
+def test_list_separator_keeps_its_space(config: Config) -> None:
+    assert config.settings.reports.list_separator == "; "

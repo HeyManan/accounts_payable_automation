@@ -131,6 +131,11 @@ inputs:
       intacct_import: Import_Template
       example_completed: Example_Completed
       entrata_handoff: Entrata_Handoff
+    # Field_Guide tab: which import columns are required (Task 10 checks them before writing).
+    field_guide:
+      field: Field
+      required: Required
+      required_values: ["Yes"]
 
   contracts_dir: ground_truth/Purchase_Orders_and_Subcontracts   # POs, subcontracts, service agreements
   contract_glob: "*.pdf"
@@ -285,6 +290,17 @@ outputs:
   po_index_file: po_index.json   # inside reference_dir; rebuilt from contracts_dir on every run
   cache_dir: cache            # LLM extraction cache: one JSON per (file, model, prompt, mode, schema)
   extract_dir: runs/extracted # `ap-extract` writes one JSON result per PDF here, per inbox folder
+  # Task 10: the deliverable files, written into each run folder. Column order of the two
+  # import files comes from the template's Import_Template and Entrata_Handoff header rows.
+  files:
+    intacct_import: intacct_import.csv     # Sage Intacct bill import (upload as is)
+    entrata_handoff: entrata_handoff.csv   # stabilized invoices for Property Accounting
+    exception_log: exception_log.csv       # documents not entered (HOLD) and notes on entered ones (INFO)
+    approvals: approvals.csv               # required approvers of every entered document
+    filled_template: ap_import.xlsx        # the import template with both tabs filled
+  # Files are written into this temporary folder inside the run folder first, then moved
+  # into place, so a failure never leaves half a set of outputs.
+  staging_prefix: .outputs-staging-
 
 llm:
   provider: anthropic
@@ -359,6 +375,48 @@ coding:
   approval_basis_labels:       # one per rules.yaml approvals additional[].basis value
     gross_work: gross work
     bill_total: bill total
+
+# Task 10: how the deliverable files are written (file names: outputs.files).
+reports:
+  csv_encoding: utf-8          # Field_Guide "Save as CSV (UTF 8)"; utf-8-sig adds a BOM for Excel
+  write_filled_template: true  # false = no ap_import.xlsx
+  xlsx_amount_format: "0.00"   # number format of the amount cells in ap_import.xlsx
+  list_separator: "; "         # joins codes, reasons, routes, approvers in one cell
+  hold_reason_format: "{code}: {reason}"   # one hold reason in the exception log
+  doc_type_labels:             # approvals.csv Doc Type, one per extracted document kind
+    invoice: Invoice
+    pay_application: Pay Application
+    credit_memo: Credit Memo
+    other: Other
+  category_labels:             # approvals.csv Category, one per rules.yaml category
+    construction: Construction
+    stabilized: Stabilized
+    corporate: Corporate
+  # Column name -> header, in the order written. Reorder or rename here.
+  exception_log_columns:
+    status: Status                     # HOLD (not entered) or INFO (entered, noted)
+    source_file: File Name
+    vendor_id: Vendor ID
+    vendor_name: Vendor Name           # vendor master name; the printed name if unknown
+    invoice_no: Invoice No             # as printed
+    amount: Amount                     # total as printed
+    exception_codes: Exception Codes   # route_priority order
+    reasons: Reasons                   # same order as the codes, then any notes
+    primary_route: Primary Route
+    routes: All Routes
+    confidence: Confidence
+    confidence_reason: Confidence Reason
+  approvals_columns:
+    source_file: File Name
+    vendor_id: Vendor ID
+    vendor_name: Vendor Name
+    invoice_no: Invoice No
+    doc_type: Doc Type
+    system: System
+    category: Category
+    amount: Amount
+    approvers: Approvers
+    approval_basis: Additional Approver Basis
 
 logging:
   execution_log_file: execution_log.jsonl   # written inside each run folder
