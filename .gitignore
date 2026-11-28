@@ -17,6 +17,6 @@ reference/
 state/
 runs/
 
-# OS / Office lock files
-.DS_Store
-~$*
+# OS and Office lock files, in any folder (never tracked)
+**/.DS_Store
+**/~$*
