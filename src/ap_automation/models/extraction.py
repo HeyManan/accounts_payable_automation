@@ -4,8 +4,9 @@ Filled by Task 5 (LLM extraction). Read by Task 6 (matching), Task 7 (rules), Ta
 Task 9 (coding).
 
 Everything is "as printed": no lookups, no corrections, no inference. A field the document
-does not show is null. `ExtractedInvoice.model_json_schema()` is sent to the Claude API as
-the structured output schema.
+does not show is null. The structured output schema sent to the Claude API is derived from
+`ExtractedInvoice.model_json_schema()` by `core/extract.py llm_schema()`, which sends
+nullable text, amounts and dates as strings where "" means null (ASSUMPTIONS #58).
 
 `source_file` and `source_sha256` are not in the schema: the extraction code knows them and
 adds them when it validates the model's answer, e.g.

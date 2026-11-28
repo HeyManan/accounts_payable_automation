@@ -289,3 +289,77 @@ copies in tmp_path.
   assertion was fixed, not the parser.
 - *Checked the tests can fail:* not storing invalid documents failed 16 tests. Letting
   `usable_purchase_doc` return inactive documents failed 1.
+
+---
+
+## Task 5: LLM extraction (2026-11-27)
+
+**Task.** Build `core/extract.py` and `prompts/extract_invoice.md`: one invoice PDF to a
+validated `ExtractedInvoice`, the only module that calls the LLM, extracting what is printed
+and deciding nothing. Text (pdfplumber, layout kept) or PDF input mode, structured output
+with the Task 2 schema, validation with one retry, checks in code (arithmetic, pay app, lien
+waiver, grounding) that produce issues, a SHA-256 + model + prompt-hash cache, one log event
+per document, and an `ap-extract --inbox` command. Tests with a fake client only. One live
+run on Batch 01 and 02, saved as committed fixtures and checked by eye against a list of 14
+expected values.
+
+**What the AI did.**
+- Read the layout text of all 20 invoices before writing the prompt. Patterns found: header
+  columns interleaved with the BILL TO address, descriptions wrapped mid-word ("chemic" /
+  "als", "10/05/202" / "6)"), a wrapped unit number printed after the row's amounts
+  ("Unit 1 4WK ... $4,850.00" then "TH-1142"), blank `Customer Ref` and a
+  `Customer PO: ______` fill-in line, an attached waiver page vs. "to follow under separate
+  cover", a bank-change paragraph, a parenthesised credit, a REVISED title.
+- Found that the REPRINT / PAST DUE stamps are characters drawn at 30° whose letters land
+  inside other words in layout text ("SubtotTal", "NSC sales tax", "IRnc"). They are now
+  split out by text matrix and listed after the page as rotated text (ASSUMPTIONS #59).
+- Wrote the prompt as rules for each pattern above, with examples taken from the documents,
+  plus a retry prompt with placeholders. Both files are hashed into `prompt_hash`.
+- Built `core/extract.py` (text reading, wire schema, request, validation and retry, checks,
+  cache, log event, folder run) and `ap-extract` in `cli.py`. Added `llm.input_mode`,
+  timeout, retry limits, refusal fallback and prompt file settings, plus
+  `outputs.extract_dir`, all validated in `config.py`.
+- 65 new tests, all with a fake client (valid; invalid → retry with the error → valid; invalid
+  twice; API error; refusal; cut-off answer; pdf mode; cache hit, prompt / model / mode
+  miss, identical bytes, corrupt entry; checks pass and fail; log events; CLI). Plus
+  fixture tests that pin the 14 by-eye checks and re-run the checks on the real PDF text.
+  Config tests cover the new keys (missing, invalid mode, fallback without beta, missing
+  prompt file), and the literal scanner now includes the prompt file names.
+
+**Prompt iterations.**
+1. First live pilot (3 documents): HTTP 400, "too many parameters with union types (25 ...
+   limit: 16)". Every Task 2 field is nullable.
+2. Sent nullable text and amounts as strings with `""` for null: HTTP 400, "compiled grammar
+   is too large". Probed schema variants with a one-word message (a grammar error returns
+   before any inference): 4 nullable booleans or 5 nullable dates still fail, and a single
+   nullable object works. Final wire schema: strings with `""` for text, amounts, numbers
+   and dates, `"true"/"false"/""` for booleans, and only `pay_app` nullable. The prompt's
+   "null" wording was changed to "empty" to match (ASSUMPTIONS #58).
+3. Pilot on 0003 (pay app + waiver page), 0008 (mid-word wrap) and 0010 (4 lines, two
+   wraps): all correct on the first attempt.
+4. Full run on 20 invoices: 19 API calls, all valid on the first attempt, no issues, and all
+   14 by-eye checks right. No further prompt change was needed.
+
+**What was corrected or decided differently from the prompt.**
+- The Task 2 schema could not be sent as is (above). Strict output was kept, with a derived
+  schema, rather than falling back to a non-strict tool.
+- `messages.parse()` was not used (as asked). Forced `tool_choice` is rejected by this
+  model, so the request uses `output_config.format` with `messages.create`.
+- API retries use the SDK's built-in exponential backoff (`max_retries` from config), not a
+  custom loop. Schema retries are a fresh request with the error, not a multi-turn reply
+  (ASSUMPTIONS #64).
+- Bug found in the live run: APINBOX_0019 is byte-identical to 0003, so it was a cache hit,
+  and its invoice said `source_file: APINBOX_0003.pdf`. A cache hit now takes the current
+  file name (test added).
+- The second Batch 02 run was all cache hits and overwrote the run outputs with zero-token
+  results. The fixtures were taken from the cache entries, which hold the original live
+  results with real token counts. 0019 stays a cache hit, which is what happened.
+- Extra: grounding also checks the replaced and original invoice numbers, and the pay-app
+  check includes 1 + 2 = 3 and bill total = payment due (ASSUMPTIONS #61, #62).
+- The cache key also includes the input mode and an output-schema hash (ASSUMPTIONS #63).
+
+**Live run.** 20 documents, 0 with issues. Per document about 9,900 to 10,500 input and 560
+to 850 output tokens (pay applications are at the high end). Total 190,329 input and 13,179
+output tokens, about **$1.03** at $4 / $20 per million (Opus 5.5), roughly $0.054 per
+document. Development calls on top of that: the 3-document pilot (30,481 in / 2,241 out, about
+$0.17) and the schema probes (about 25,000 input tokens, about $0.10). About $1.30 in all.

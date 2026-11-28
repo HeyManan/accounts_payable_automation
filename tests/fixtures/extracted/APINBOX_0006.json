@@ -1,0 +1,77 @@
+{
+  "source_file": "APINBOX_0006.pdf",
+  "source_sha256": "499e7730f273c80b02d5da40691f5dc8ead9e605ea2eeb70a7218d1d5f53543e",
+  "invoice": {
+    "source_file": "APINBOX_0006.pdf",
+    "source_sha256": "499e7730f273c80b02d5da40691f5dc8ead9e605ea2eeb70a7218d1d5f53543e",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Sterling Grounds & Pest LLC",
+      "address": "9 Commerce Ct, Suite 210, Greenville, SC 29607",
+      "phone": "(864) 555-0199",
+      "email": "accounts@sterling-grounds-pay.example",
+      "remit_to": "Sterling Grounds & Pest LLC, 9 Commerce Ct, Suite 210, Greenville, SC 29607",
+      "bank_name": "First Lakeside Bank",
+      "bank_account_last4": "9930"
+    },
+    "invoice_no": "SGP-11092",
+    "invoice_date": "2026-10-03",
+    "bill_to_name": "Pointe Grand Simpsonville",
+    "bill_to_care_of": "Hillpointe Property Management, LLC",
+    "bill_to_attention": null,
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Simpsonville, Simpsonville, SC",
+    "reference_raw": "SA-PGSIM-2026",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "Grounds maintenance, October 2026",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "3150.00",
+        "amount": "3150.00",
+        "taxable": null
+      },
+      {
+        "description": "Monthly pest service, October 2026",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "700.00",
+        "amount": "700.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "3850.00",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "3850.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": true,
+    "payment_instruction_text": "IMPORTANT: Our banking information has changed effective immediately. Please update your records and remit all future payments by ACH to: First Lakeside Bank, Routing XXXXX0614, Account ending 9930. Payments sent to the old account will be returned.",
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": []
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 10039,
+    "output_tokens": 740,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 8370
+}

@@ -1,0 +1,71 @@
+{
+  "source_file": "APINBOX_0012.pdf",
+  "source_sha256": "a6a10d43f1fcb5b82751d85556445045e30489aeeabc7ac842890f197cb59d6d",
+  "invoice": {
+    "source_file": "APINBOX_0012.pdf",
+    "source_sha256": "a6a10d43f1fcb5b82751d85556445045e30489aeeabc7ac842890f197cb59d6d",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Harbor Point Aggregates LLC",
+      "address": "6020 Hwy 17, Richmond Hill, GA 31324",
+      "phone": "(912) 555-0148",
+      "email": null,
+      "remit_to": "Harbor Point Aggregates LLC, 6020 Hwy 17, Richmond Hill, GA 31324",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "HPA-31877",
+    "invoice_date": "2026-10-02",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Hillpointe jobsite",
+    "reference_raw": null,
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "Crushed aggregate base, delivered. Tickets 77401 to 77429",
+        "qty": "412.5",
+        "unit": "TON",
+        "rate": "38.40",
+        "amount": "15840.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "15840.00",
+    "tax_amount": "1108.80",
+    "tax_description": "Sales tax 7%",
+    "total": "16948.80",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Delivered 09/22/2026 to 09/30/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9928,
+    "output_tokens": 584,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 5514
+}

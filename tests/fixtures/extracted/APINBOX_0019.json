@@ -1,0 +1,92 @@
+{
+  "source_file": "APINBOX_0019.pdf",
+  "source_sha256": "1f9cf96d1d73534d6330008eea2dcca85b721fea94d6fa5f8315604ccb5fbec9",
+  "invoice": {
+    "source_file": "APINBOX_0019.pdf",
+    "source_sha256": "1f9cf96d1d73534d6330008eea2dcca85b721fea94d6fa5f8315604ccb5fbec9",
+    "doc_type": "pay_application",
+    "document_title": "APPLICATION FOR PAYMENT",
+    "vendor": {
+      "name": "Gulfline Concrete Partners LLC",
+      "address": "PO Box 4410, West Columbia, SC 29171",
+      "phone": "(803) 555-0141",
+      "email": "ar@gulflineconcrete.example",
+      "remit_to": "Remit to address on file",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "GCP-0303",
+    "invoice_date": "2026-09-30",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia, Columbia, SC",
+    "reference_raw": "Subcontract SC2410315-03",
+    "terms_printed": "Net 30",
+    "lines": [],
+    "subtotal": null,
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "133650.00",
+    "pay_app": {
+      "application_no": "3",
+      "period_from": "2026-09-01",
+      "period_to": "2026-09-30",
+      "retainage_pct": "10",
+      "original_contract_sum": "612000.00",
+      "net_change_orders": "0.00",
+      "contract_sum_to_date": "612000.00",
+      "total_completed_to_date": "352500.00",
+      "retainage_to_date": "35250.00",
+      "total_earned_less_retainage": "317250.00",
+      "previous_certificates": "183600.00",
+      "current_payment_due": "133650.00",
+      "lines": [
+        {
+          "description": "Building 2 slab on grade",
+          "this_period": "74250.00",
+          "retainage": "7425.00",
+          "change_order_ref": null
+        },
+        {
+          "description": "Building 3 slab on grade",
+          "this_period": "74250.00",
+          "retainage": "7425.00",
+          "change_order_ref": null
+        }
+      ],
+      "total_this_period": "148500.00",
+      "total_retainage_this_period": "14850.00"
+    },
+    "lien_waiver_attached": true,
+    "lien_waiver_type": "CONDITIONAL WAIVER AND RELEASE ON PROGRESS PAYMENT",
+    "lien_waiver_amount": "133650.00",
+    "lien_waiver_through_date": "2026-09-30",
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Conditional waiver and release on progress payment attached.",
+      "Exceptions: Retainage withheld to date $35,250.00"
+    ]
+  },
+  "issues": [],
+  "attempts": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": true,
+  "duration_ms": 39
+}

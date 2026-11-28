@@ -228,7 +228,8 @@ outputs:
   ledger_file: ledger.json    # inside state_dir
   reference_dir: reference    # derived reference data (e.g. PO index)
   po_index_file: po_index.json   # inside reference_dir; rebuilt from contracts_dir on every run
-  cache_dir: cache            # LLM extraction cache
+  cache_dir: cache            # LLM extraction cache: one JSON per (file, model, prompt, mode, schema)
+  extract_dir: runs/extracted # `ap-extract` writes one JSON result per PDF here, per inbox folder
 
 llm:
   provider: anthropic
@@ -240,6 +241,18 @@ llm:
   temperature: null
   effort: medium              # output_config.effort; set explicitly (model default is medium)
   api_key_env: ANTHROPIC_API_KEY
+  # What the model sees: text = the PDF's text read with pdfplumber, layout kept (all
+  # pages); pdf = the PDF itself as a document block. Grounding checks always use the text.
+  input_mode: text
+  timeout_seconds: 300        # per API request
+  api_max_retries: 3          # SDK retries with exponential backoff (429, 5xx, connection errors)
+  schema_retries: 1           # re-ask this many times, with the validation error, if the answer is invalid
+  # Server-side refusal fallback: if the model declines, the API reruns the request on a
+  # fallback model in the same call (the served model is logged). null = off.
+  fallbacks: default
+  fallback_beta: server-side-fallback-2026-07-01
+  prompt_file: src/ap_automation/prompts/extract_invoice.md          # system prompt
+  retry_prompt_file: src/ap_automation/prompts/extract_invoice_retry.md   # sent with the validation error
 
 logging:
   execution_log_file: execution_log.jsonl   # written inside each run folder
