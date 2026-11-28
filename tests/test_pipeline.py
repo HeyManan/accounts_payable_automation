@@ -14,6 +14,7 @@ import contextlib
 import csv
 import io
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,11 +51,16 @@ SANDBOX_DIRS = ("runs_dir", "state_dir", "cache_dir", "reference_dir", "extract_
 # ---------------------------------------------------------------------------
 
 
-def make_sandbox(root: Path, seed: bool = True, **output_changes: str) -> Path:
+def make_sandbox(root: Path, seed: bool = True, skip: Sequence[str] = (),
+                 no_env_file: bool = False, **output_changes: str) -> Path:
     """A settings.yaml using the repo's inputs and temporary output folders. Returns its
-    path. With `seed`, the cache holds every fixture under the current cache key."""
+    path. With `seed`, the cache holds every fixture under the current cache key, except
+    the files named in `skip` (e.g. "APINBOX_0003"). With `no_env_file`, the .env file is
+    one that does not exist, so no API key is loaded from it."""
     raw = yaml.safe_load(SETTINGS.read_text(encoding="utf-8"))
     raw["project_root"] = str(REPO_ROOT)
+    if no_env_file:
+        raw["env_file"] = str(root / "missing.env")
     for key in SANDBOX_DIRS:
         raw["outputs"][key] = str(root / key)
     raw["outputs"].update(output_changes)
@@ -66,6 +72,8 @@ def make_sandbox(root: Path, seed: bool = True, **output_changes: str) -> Path:
         llm = config.settings.llm
         prompt_hash, schema_sha = load_prompt(llm).sha256, schema_hash(llm_schema())
         for fixture in sorted(FIXTURES.glob("*.json")):
+            if fixture.stem in skip:
+                continue
             result = ExtractionResult.model_validate_json(fixture.read_text(encoding="utf-8"))
             target = cache_path(config.settings.outputs.cache_dir, result.source_sha256,
                                 llm.model, prompt_hash, llm.input_mode, schema_sha)
@@ -488,6 +496,78 @@ def test_offline_extraction_uses_the_cache_and_never_the_client(sandbox, tmp_pat
     assert hit.cache_hit and hit.invoice is not None and hit.issues == []
     miss = extract_invoice(pdf, config, None, offline=True, cache_dir=tmp_path / "none")
     assert miss.invoice is None and [i.kind for i in miss.issues] == ["offline"]
+
+
+# ---------------------------------------------------------------------------
+# No API key: needed only at the first cache miss
+# ---------------------------------------------------------------------------
+
+
+def no_key_sandbox(root: Path, monkeypatch, skip: Sequence[str] = ()) -> tuple[Path, Config]:
+    """A sandbox with no ANTHROPIC_API_KEY anywhere: no .env file, and the variable removed
+    from the environment (an earlier load_config may have loaded the repo's .env)."""
+    settings = make_sandbox(root, skip=skip, no_env_file=True)
+    env = load_config(SETTINGS, RULES).settings.llm.api_key_env
+    monkeypatch.delenv(env, raising=False)
+    config = load_config(settings, RULES)
+    assert config.api_key is None
+    return settings, config
+
+
+def no_api(*args, **kwargs):
+    raise AssertionError("the API client must not be made or called")
+
+
+def test_fully_cached_run_needs_no_api_key(tmp_path, monkeypatch) -> None:
+    settings, config = no_key_sandbox(tmp_path / "nokey", monkeypatch)
+    monkeypatch.setattr(pl, "make_client", no_api)
+    code, stdout, stderr = run_cli(cli.main, "--inbox", str(batch(config, "batch_01")),
+                                   "--label", "nokey", "--settings", str(settings),
+                                   "--rules", str(RULES))   # not --offline
+    assert code == 0, stderr
+    (listing,) = pl.list_runs(config)
+    run = Run(listing.run_dir, listing.manifest, [], stdout, config)
+    assert not run.manifest.offline
+    assert run.intacct_docs() == [doc(n) for n in RUN1_INTACCT]
+    assert run.held() == {doc(k): v for k, v in RUN1_HELD.items()}
+    assert (run.manifest.llm.calls, run.manifest.llm.cache_hits) == (0, 15)
+
+
+def test_cache_miss_without_api_key_holds_only_that_document(tmp_path, monkeypatch) -> None:
+    settings, config = no_key_sandbox(tmp_path / "nokey", monkeypatch, skip=[doc("0002")])
+    # 0002, not 0003: 0019 has the same bytes as 0003, so its fixture seeds the same entry
+    monkeypatch.setattr(pl, "make_client", no_api)
+    code, _, stderr = run_cli(cli.main, "--inbox", str(batch(config, "batch_01")),
+                              "--label", "nokeymiss", "--settings", str(settings),
+                              "--rules", str(RULES))
+    assert code == 0, stderr
+    (listing,) = pl.list_runs(config)
+    run = Run(listing.run_dir, listing.manifest, [], "", config)
+    env = config.settings.llm.api_key_env
+    assert run.held()[doc("0002")] == ["OTHER"]
+    assert f"not extracted: {env} not set" in run.reasons("0002")
+    cols = config.settings.reports.exception_log_columns
+    assert run.exceptions()[doc("0002")][cols["confidence"]] == "low"
+    # the run went on: every other document is decided as in run 1
+    assert run.intacct_docs() == [doc(n) for n in RUN1_INTACCT if n != "0002"]
+    assert {k: v for k, v in run.held().items() if k != doc("0002")} == {
+        doc(k): v for k, v in RUN1_HELD.items()}
+    m = run.manifest
+    assert (m.llm.calls, m.llm.cache_hits, m.llm.not_extracted) == (0, 14, 1)
+    record = {r.supdoc_id: r for r in load_ledger(config.settings.ledger_path).records}
+    assert (record[doc("0002")].status, record[doc("0002")].hold_codes) == ("HELD", ["OTHER"])
+
+
+def test_extraction_without_a_client_uses_the_cache(sandbox, tmp_path) -> None:
+    _, config = sandbox
+    pdf = batch(config, "batch_01") / "APINBOX_0002.pdf"
+    hit = extract_invoice(pdf, config, None)
+    assert hit.cache_hit and hit.invoice is not None and hit.issues == []
+    miss = extract_invoice(pdf, config, None, cache_dir=tmp_path / "none")
+    assert miss.invoice is None and miss.attempts == 0
+    assert [i.kind for i in miss.issues] == ["no_api_key"]
+    assert miss.issues[0].message.startswith(
+        f"not extracted: {config.settings.llm.api_key_env} not set")
 
 
 def test_run_folder_is_never_reused(sandbox) -> None:
