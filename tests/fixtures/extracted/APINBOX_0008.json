@@ -1,0 +1,69 @@
+{
+  "source_file": "APINBOX_0008.pdf",
+  "source_sha256": "34ba3f2486bc05ae32a108dc309f98b105203448e265e0b50f77bc7c653a06ac",
+  "invoice": {
+    "source_file": "APINBOX_0008.pdf",
+    "source_sha256": "34ba3f2486bc05ae32a108dc309f98b105203448e265e0b50f77bc7c653a06ac",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Magnolia Pool Services LLC",
+      "address": "210 Prince Ave, Athens, GA 30601",
+      "phone": "(706) 555-0119",
+      "email": null,
+      "remit_to": "Magnolia Pool Services LLC, 210 Prince Ave, Athens, GA 30601",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "MPS-4471",
+    "invoice_date": "2026-10-01",
+    "bill_to_name": "Pointe Grand Athens",
+    "bill_to_care_of": "Hillpointe Property Management, LLC",
+    "bill_to_attention": null,
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Athens, Athens, GA",
+    "reference_raw": "SA-PGATH-2026",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "Pool and spa maintenance, October 2026, weekly service and chemicals",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "1475.00",
+        "amount": "1475.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "1475.00",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "1475.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": []
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9885,
+    "output_tokens": 558,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 4885
+}

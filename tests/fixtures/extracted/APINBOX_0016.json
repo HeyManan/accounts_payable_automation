@@ -1,0 +1,71 @@
+{
+  "source_file": "APINBOX_0016.pdf",
+  "source_sha256": "989a301ce87c52c7b36789073de410ece7b2e1bcd97835ea141cf3a4c9a07f8e",
+  "invoice": {
+    "source_file": "APINBOX_0016.pdf",
+    "source_sha256": "989a301ce87c52c7b36789073de410ece7b2e1bcd97835ea141cf3a4c9a07f8e",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Coastal Site Services LLC",
+      "address": "1190 Louisville Rd, Savannah, GA 31415",
+      "phone": "(912) 555-0122",
+      "email": null,
+      "remit_to": "Coastal Site Services LLC, 1190 Louisville Rd, Savannah, GA 31415",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "CSS-88611",
+    "invoice_date": "2026-10-08",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Kingsland East",
+    "reference_raw": "PO241088-009",
+    "terms_printed": "Due upon receipt",
+    "lines": [
+      {
+        "description": "Temporary chain link fence rental, 1,450 LF, October 2026",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "2180.00",
+        "amount": "2180.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "2180.00",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "2180.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Rental period 10/01/2026 to 10/31/2026."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9897,
+    "output_tokens": 571,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 5682
+}

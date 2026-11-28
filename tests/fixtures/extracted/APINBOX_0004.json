@@ -1,0 +1,72 @@
+{
+  "source_file": "APINBOX_0004.pdf",
+  "source_sha256": "1faca8cf6b44f6ebe30e644bbf46419b8174b6e60aa73993797b4f34e8ad8f1f",
+  "invoice": {
+    "source_file": "APINBOX_0004.pdf",
+    "source_sha256": "1faca8cf6b44f6ebe30e644bbf46419b8174b6e60aa73993797b4f34e8ad8f1f",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Brightline Landscape Design LLC",
+      "address": "77 Gloucester St, Brunswick, GA 31520",
+      "phone": "(912) 555-0131",
+      "email": null,
+      "remit_to": "Brightline Landscape Design LLC, 77 Gloucester St, Brunswick, GA 31520",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "BLD-1007",
+    "invoice_date": "2026-10-04",
+    "bill_to_name": "Hillpointe Development",
+    "bill_to_care_of": null,
+    "bill_to_attention": null,
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Kingsland East (amenity concept)",
+    "reference_raw": null,
+    "terms_printed": "Net 15",
+    "lines": [
+      {
+        "description": "Conceptual landscape plan and plant palette, amenity area",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "6500.00",
+        "amount": "6500.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "6500.00",
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "6500.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "New client. Please send W9 request to the email above.",
+      "Work requested by development team."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9881,
+    "output_tokens": 558,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 4887
+}

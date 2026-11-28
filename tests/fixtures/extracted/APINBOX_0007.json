@@ -1,0 +1,95 @@
+{
+  "source_file": "APINBOX_0007.pdf",
+  "source_sha256": "cf75763e75d1a06065f768ab56e537d8c3d2f3c7267f0a3f9231e1169ff6835a",
+  "invoice": {
+    "source_file": "APINBOX_0007.pdf",
+    "source_sha256": "cf75763e75d1a06065f768ab56e537d8c3d2f3c7267f0a3f9231e1169ff6835a",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Copperline Plumbing Supply Inc",
+      "address": "PO Box 2207, Jacksonville, FL 32203",
+      "phone": "(904) 555-0158",
+      "email": null,
+      "remit_to": "Copperline Plumbing Supply Inc, PO Box 2207, Jacksonville, FL 32203",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "55102",
+    "invoice_date": "2026-09-18",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Kingsland East, Kingsland, GA",
+    "reference_raw": "PO241088-031",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "PEX A tubing 1/2 in, 300 ft coil",
+        "qty": "10",
+        "unit": "CL",
+        "rate": "186.00",
+        "amount": "1860.00",
+        "taxable": null
+      },
+      {
+        "description": "PEX A tubing 3/4 in, 100 ft coil",
+        "qty": "20",
+        "unit": "CL",
+        "rate": "98.00",
+        "amount": "1960.00",
+        "taxable": null
+      },
+      {
+        "description": "Brass fittings assortment per quote Q-88310",
+        "qty": "1",
+        "unit": "LS",
+        "rate": "2423.17",
+        "amount": "2423.17",
+        "taxable": null
+      },
+      {
+        "description": "Ball valve 3/4 in lead free",
+        "qty": "48",
+        "unit": "EA",
+        "rate": "58.75",
+        "amount": "2820.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "9063.17",
+    "tax_amount": "634.42",
+    "tax_description": "GA sales tax 4% + Camden local 3%",
+    "total": "9697.59",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Delivered 09/17/2026, signed by site super."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 10036,
+    "output_tokens": 770,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 6454
+}
