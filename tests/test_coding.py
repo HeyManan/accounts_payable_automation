@@ -487,7 +487,8 @@ def test_unmapped_line_raises(ref, index, config) -> None:
 
 
 def test_credit_without_original_invoice_raises(ref, index, config) -> None:
-    with pytest.raises(CodingError, match="original_invoice"):
+    """Safety net: rules.py credit_original_number holds these before coding."""
+    with pytest.raises(CodingError, match="does not name the original invoice"):
         code(edit(inv("0011"), original_invoice_ref=None), ref, index, config)
 
 
@@ -577,7 +578,7 @@ def test_one_log_event_per_document(ref, index, config, tmp_path: Path) -> None:
     assert ok["approvers"] == ["Project Manager, Pointe Grand Columbia", "VP Construction"]
     assert [ln["amount"] for ln in ok["bill_lines"]] == ["148500.00", "-14850.00"]
     assert ok["dates"]["gl_posting_date"] == "10/01/2026"
-    assert "original_invoice" in err["reason"]
+    assert "does not name the original invoice" in err["reason"]
 
 
 def _write(tmp_path: Path, name: str, data: dict) -> Path:

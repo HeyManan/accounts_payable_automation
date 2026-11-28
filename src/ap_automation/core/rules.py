@@ -25,6 +25,7 @@ inputs are missing holds; it never assumes.
 | service_fee        | §6     | other                     | rules po_matching.service_agreement_fee_tolerance |
 | bill_date_period   | §7     | other                     | rules periods                              |
 | vendor_coding_data | §7     | other                     | rules vendors.coding_fields                |
+| credit_original_number | §9 | other                     |                                            |
 | credit_original    | §9     | INFO                      |                                            |
 
 Duplicates (Task 8), coding and posting dates (Task 9) and the decision (Task 11) are not here.
@@ -82,6 +83,7 @@ PAY_APP_HISTORY = "pay_app_history"
 SERVICE_FEE = "service_fee"
 BILL_DATE_PERIOD = "bill_date_period"
 VENDOR_CODING_DATA = "vendor_coding_data"
+CREDIT_ORIGINAL_NUMBER = "credit_original_number"
 CREDIT_ORIGINAL = "credit_original"
 
 # Exception purpose keys (rules.yaml exception_codes keys; the codes and routes are config).
@@ -931,17 +933,31 @@ def invoice_key(text: str) -> str:
     return "".join(c for c in text.upper() if c.isalnum())
 
 
+def check_credit_original_number(ctx: CheckContext) -> CheckResult:
+    """Policy §9: a credit memo is coded like the original bill and its description names
+    the original invoice. A credit memo that prints no original invoice number is held."""
+    inv = ctx.invoice
+    if inv.doc_type != CREDIT_MEMO:
+        return not_applicable(CREDIT_ORIGINAL_NUMBER, "not a credit memo")
+    if inv.original_invoice_ref is None:
+        return hold(CREDIT_ORIGINAL_NUMBER, K_OTHER,
+                    "credit memo does not name the original invoice (§9)")
+    return passed(CREDIT_ORIGINAL_NUMBER,
+                  f"credit memo names original invoice {inv.original_invoice_ref}")
+
+
 def check_credit_original(ctx: CheckContext) -> CheckResult:
-    """A credit memo's original invoice should be in the bill history or entered earlier
-    (Policy §9). Not a hold: noted INFO when it cannot be found."""
+    """A printed original invoice should be in the bill history or entered earlier
+    (Policy §9). Not a hold: noted INFO when it cannot be found. A credit memo that prints
+    no original number is held by check_credit_original_number instead."""
     inv, m = ctx.invoice, ctx.match
     if inv.doc_type != CREDIT_MEMO:
         return not_applicable(CREDIT_ORIGINAL, "not a credit memo")
+    if inv.original_invoice_ref is None:
+        return not_checked(CREDIT_ORIGINAL, "no original invoice number printed "
+                                            f"(held by {CREDIT_ORIGINAL_NUMBER})")
     if m.vendor_id is None:
         return not_checked(CREDIT_ORIGINAL, "vendor not identified")
-    if inv.original_invoice_ref is None:
-        return info(CREDIT_ORIGINAL, "original invoice not found: the credit memo prints no "
-                                     "original invoice number")
     key = invoice_key(inv.original_invoice_ref)
     found = [b for b in ctx.prior.bills_for(m.vendor_id) if invoice_key(b.bill_no) == key]
     if not found:
@@ -970,6 +986,7 @@ CHECKS: tuple[Callable[[CheckContext], CheckResult | list[CheckResult]], ...] = 
     check_service_fee,
     check_bill_date_period,
     check_vendor_coding_data,
+    check_credit_original_number,
     check_credit_original,
 )
 

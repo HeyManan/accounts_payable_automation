@@ -373,6 +373,9 @@ def build_context(
     if match.category is None:
         raise CodingError("the category (construction, stabilized, corporate) is not known")
     credit = invoice.doc_type == CREDIT_MEMO
+    if credit and invoice.original_invoice_ref is None:
+        # Safety net: rules.py credit_original_number holds these first (Policy §9).
+        raise CodingError("credit memo does not name the original invoice (§9)")
     if credit and invoice.total >= 0:
         raise CodingError(f"credit memo total {usd(invoice.total)} is not negative")
     if not credit and invoice.total <= 0:
