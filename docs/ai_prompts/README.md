@@ -8,17 +8,13 @@ Tasks 1 to 12 were taken verbatim from the Claude Code session transcripts: ever
 typed or pasted in that task's session, with its time (UTC), and a one-line summary of
 Claude's reply after each follow-up. Left out: system reminders, tool calls and their
 output, file contents. A scan for keys, tokens, email addresses and absolute paths found
-none to remove. One session per task, except Task 3, whose prompt was sent twice (the first
-session stopped after one line). The session before Task 1, which drafted CLAUDE.md, is not
-a task and has no file here. The brainstorming chat is a separate tool, so it is still a
-placeholder.
+none to remove.
 
 The extraction prompts the tool itself sends to the model at run time are not here. They
 are code, in [`src/ap_automation/prompts/`](../../src/ap_automation/prompts/).
 
 | Task | Prompt file | Branch |
 |---|---|---|
-| (planning) | [Brainstorming and prompt drafting](brainstorming.md) | |
 | 1 | [Project setup and configuration](task-01-config.md) | `task-01-config` |
 | 2 | [Shared data models](task-02-models.md) | `task-02-models` |
 | 3 | [Reference data loader](task-03-reference.md) | `task-03-reference` |
