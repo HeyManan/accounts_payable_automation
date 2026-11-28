@@ -405,9 +405,9 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
     silently. `ignore_file_prefixes` is meant for the invoice inboxes too (Task 5).
 
 57. **Punctuation between fee components is not configured.** `component_joiners` holds only
-    words (`and`). Commas, semicolons and colons around a component are always removed. A
-    comma cannot be a config value because the literal scanner would then flag the
-    thousands separator in money parsing.
+    words (`and`). Commas, semicolons and colons around a component are always removed.
+    (Written when the literal scanner flagged a configured comma; since Task 12 (#142) it
+    would not, but nothing needed changing.)
 
 ## Extraction (Task 5)
 
@@ -1126,3 +1126,23 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      ledger, there is nothing to reset (exit 0). It calls Task 8's `reset_ledger`: the
      ledger is renamed, never deleted. The PO index (`reference/`) is not reset either: it
      is derived data and is synced at the start of every run anyway.
+
+## Submission and live-session readiness (Task 12)
+
+142. **The hardcoded-values test checks only values that matter.** `tests/test_hardcoded_values.py`
+     (it replaces the Task 1 scanner in `test_config.py`) flags a literal in `src/` only when it is
+     a folder or file name or a sheet name from `settings.yaml`, a dollar threshold or tolerance
+     from `rules.yaml` (as a number, `"500.00"` or `"$100,000"` in text), a date or period
+     (`10/01/2026`, `2026-10-01`, `October 2026`, `date(2026, 10, 1)`), an exception code (the
+     whole literal), or a GL account, entity or vendor ID from `rules.yaml` and the master data
+     workbook. Encodings, separators, date format strings, column headers, run id templates
+     and ordinary words are allowed. Exception codes match only as a whole literal, because
+     several are also words in reasons: matching them as words would flag "COI expired" in
+     `rules.py` and "held (OTHER)" in the CLI help. The old scanner took every string under
+     `inputs` and `outputs` as a token, which forced three workarounds: the "withhold
+     retainage" keyword (#50, reverted to `retainage`), the separate `reports` section, and
+     `ap-extract` reading its timestamp format from settings. The last two were left as they
+     are, because moving them would not be simpler. Planted-value tests prove the scanner still
+     catches a path, a file name, a sheet, a threshold (string, number and message), an
+     exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
+     call, and that it allows the generic strings above.
