@@ -1148,6 +1148,30 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      are, because moving them would not be simpler. Planted-value tests prove the scanner still
      catches a path, a file name, a sheet, a threshold (string, number and message), an
      exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
+149. **Documents are processed in file-name order, and each entered document counts for the
+     ones after it (recorded in Task 13; built in Task 11).** `inbox_files` sorts the inbox
+     by file name, and the pipeline decides one document at a time in that order. Each
+     decided document joins the in-run list at once (#132). An entered bill then counts in
+     the PO balance (#87), the duplicate check and the credit lookup (#92) of every later
+     document in the same run, but not of earlier ones. On the sample batches this shows in
+     one place. In run 1, 0001 (Pinecrest, PO2410315-008) is checked before the 0011
+     credit memo (âˆ’$2,160.00 on the same PO), so it is over the PO by $3,552.07. On the
+     rerun the credit is in the ledger, and 0001 is over by $1,392.07. Both amounts are
+     above the $500.00 tolerance, so 0001 is held OVERPO both times.
+     File-name order was chosen because it is deterministic and reproducible. The same
+     inbox gives the same order on any machine and file system (the folder listing order
+     is not guaranteed), so a rerun and the evidence replay give the same results, and a
+     reviewer can see the order. File times change when files are copied. Invoice date
+     would need the extraction first, and it would still need a tie-break. The policy does
+     not specify an order.
+     On these batches, another order changes only these in-run balances, never which
+     documents are held. Replaying the three evidence runs with each inbox in reverse
+     order moved only 0001's run 1 balance (to $1,392.07); every document's status and
+     exception codes were the same. This is a measured fact about these batches, not a
+     guarantee. An order change can change a result when an in-run bill decides a rule:
+     for example, a credit that brings an invoice back within the tolerance, or two copies
+     of one invoice in one inbox (the first is entered, the second is DUP).
+
      call, and that it allows the generic strings above.
 
 143. **A scanned PDF is sent as a PDF and held for a person to compare (Task 12).** A PDF
