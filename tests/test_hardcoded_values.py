@@ -251,13 +251,23 @@ def _code(purpose: str) -> str:
     return _raw(RULES)["exception_codes"][purpose]["code"]
 
 
+def _tolerance() -> Decimal:
+    """The over-PO tolerance as configured (500.00 as committed)."""
+    return Decimal(_raw(RULES)["po_matching"]["over_po_tolerance"])
+
+
+def _vp_threshold() -> Decimal:
+    """The VP Construction threshold as configured (100000.00 as committed)."""
+    return Decimal(_raw(RULES)["approvals"]["construction"]["additional"][0]["threshold"])
+
+
 PLANTED = {
     "path": lambda: f'X = "data/{_first_batch()}"',
     "file name": lambda: f'X = "{_raw(SETTINGS)["outputs"]["ledger_file"]}"',
     "sheet": lambda: f'X = "{_raw(SETTINGS)["inputs"]["master_data"]["sheets"]["vendors"]}"',
-    "threshold string": lambda: 'X = Decimal("500.00")',
-    "threshold number": lambda: "if over > 500:\n    pass",
-    "threshold in a message": lambda: 'X = f"{title} needed above $100,000.00"',
+    "threshold string": lambda: f'X = Decimal("{_tolerance():.2f}")',
+    "threshold number": lambda: f"if over > {int(_tolerance())}:\n    pass",
+    "threshold in a message": lambda: f'X = f"{{title}} needed above ${_vp_threshold():,.2f}"',
     "exception code": lambda: f'KEY = "{_code("bank_change")}"',
     "GL account": lambda: 'ACCT = "20500"',
     "entity ID": lambda: 'ENTITY = "HCM"',
@@ -270,7 +280,8 @@ PLANTED = {
 
 @pytest.mark.parametrize("kind", sorted(PLANTED))
 def test_scanner_catches_a_planted_value(kind: str) -> None:
-    source = f'"""Docstrings may mention {_first_batch()}, $500, NOPO, HCM."""\n' + PLANTED[kind]()
+    source = (f'"""Docstrings may mention {_first_batch()}, ${_tolerance()}, NOPO, HCM."""\n'
+              + PLANTED[kind]())
     hits = find_hardcoded(source, watched())
     assert len(hits) == 1 and hits[0].startswith("line 2"), hits
 
