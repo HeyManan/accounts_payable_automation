@@ -1,8 +1,7 @@
 # AI prompts
 
-The prompts used to build this project, one file per task, plus the brainstorming chat in
-which the tasks were planned and the prompts drafted. What the AI did with each prompt, and
-what was corrected, is in [AI_USAGE_LOG.md](../../AI_USAGE_LOG.md).
+The prompts used to build this project, one file per task. What the AI did with each
+prompt, and what was corrected, is in [AI_USAGE_LOG.md](../../AI_USAGE_LOG.md).
 
 Tasks 1 to 12 were taken verbatim from the Claude Code session transcripts: every prompt
 typed or pasted in that task's session, with its time (UTC), and a one-line summary of
