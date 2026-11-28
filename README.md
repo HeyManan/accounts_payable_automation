@@ -12,16 +12,11 @@ See [Output files](#output-files) for each file.
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 10**: configuration, shared data models, the reference data loader, the
-> PO / contract index, LLM invoice extraction, matching, the rule checks, the duplicate
-> check, the ledger, coding, approvals and the output writers. `ap-run` loads and
-> validates the configuration and prints `config OK`. `ap-extract` extracts one inbox
-> folder with the LLM. The loader (`core/reference.py`), the PO index (`core/po_index.py`),
-> extraction (`core/extract.py`), matching (`core/match.py`), the rule checks
-> (`core/rules.py`), duplicates (`core/dedupe.py`), the ledger (`core/ledger.py`), coding
-> (`core/coding.py`), approvals (`core/approvals.py`) and the output writers
-> (`core/outputs.py`) are library steps; `ap-run` does not call them yet (the pipeline,
-> Task 11, will).
+> Status: **Task 11**: the full pipeline. `ap-run --inbox FOLDER` processes one inbox into
+> a run folder (Intacct import, Entrata handoff, exception log, approvals, manifest,
+> execution log) and then updates the ledger. `ap-runs` lists past runs, `ap-reset-state
+> --confirm` resets the ledger, `ap-extract` only extracts. See
+> [Running the pipeline](#running-the-pipeline).
 
 ## Setup
 
@@ -39,32 +34,40 @@ Set up before Task 6? Run `pip install -e ".[dev]"` again: matching added `rapid
 Check it:
 
 ```bash
-ap-run          # -> config OK
 pytest          # run the tests (they never call the LLM)
-ap-extract --inbox input_batches/Invoice_Batch_01   # LLM extraction; needs ANTHROPIC_API_KEY
+ap-runs         # loads and validates the config, lists past runs
+ap-run --inbox input_batches/Invoice_Batch_01 --offline   # a run from the extraction cache only
 python -m pyflakes src tests   # lint: unused imports and names (dev extra)
 ```
 
 ## Commands
 
-```bash
-ap-run [--settings PATH] [--rules PATH] [--inbox FOLDER ...]
-```
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--settings` | `config/settings.yaml` | Locations, LLM and logging settings |
-| `--rules` | `config/rules.yaml` | AP policy values |
-| `--inbox` | the batches in `settings.yaml` | Process this folder instead (repeatable) |
-
-Run from the project root, or pass `--settings` and `--rules` explicitly. Exit code is `2`
-on a configuration error, and the message names the bad key.
+Run from the project root, or pass `--settings` and `--rules` explicitly (every command takes
+them; defaults `config/settings.yaml` and `config/rules.yaml`).
 
 ```bash
+ap-run --inbox FOLDER [--label NAME] [--offline] [--settings PATH] [--rules PATH]
+ap-reset-state [--confirm] [--settings PATH] [--rules PATH]
+ap-runs [--settings PATH] [--rules PATH]
 ap-extract --inbox FOLDER [--settings PATH] [--rules PATH]
 ```
 
-Extracts every invoice PDF in `FOLDER` with the LLM (see [Invoice extraction](#invoice-extraction))
+| Command / option | Meaning |
+|---|---|
+| `ap-run --inbox FOLDER` | Process every invoice PDF in `FOLDER` into a new run folder, then update the ledger (see [Running the pipeline](#running-the-pipeline)) |
+| `--label NAME` | Part of the run folder name (`<UTC time>_<label>`); default the inbox folder name. Letters, digits, `-`, `_` (`outputs.run_label_pattern`) |
+| `--offline` | Use cached extractions only. A document with no cache entry is held OTHER ("not extracted: offline run") instead of calling the API. No API key needed |
+| `ap-reset-state --confirm` | Rename the ledger to a backup (`state/ledger.<UTC time>.bak.json`) so the next run starts from the bill history only. Without `--confirm` it refuses and explains. Never touches the extraction cache, input files or run folders |
+| `ap-runs` | List past runs from their manifests: start time, run id, label, status, Intacct bills, Entrata documents, held, duplicates, inbox |
+| `ap-extract --inbox FOLDER` | Extraction only (below); writes JSON results, decides nothing |
+
+Exit codes: `0` the command completed. Holds are normal results, so a run that holds every
+document still exits `0`. `1` the run stopped (reference data, PO index or ledger could not
+be used, output validation failed, the run folder already exists), or `ap-reset-state` was
+refused. `2` configuration error (the message names the bad key), a bad label or inbox, or
+no `ANTHROPIC_API_KEY` for a run without `--offline`.
+
+`ap-extract` extracts every invoice PDF in `FOLDER` with the LLM (see [Invoice extraction](#invoice-extraction))
 and writes one JSON result per PDF to `outputs.extract_dir/<folder name>/` (`runs/extracted/...`,
 git-ignored), with the execution log next to them. It prints one line per document (issues,
 attempts or cache, tokens, time) and a summary. It needs `ANTHROPIC_API_KEY` (exit code `2`
@@ -80,7 +83,7 @@ src/ap_automation/
   config.py            loads + validates all config (the only place config is read)
   log.py               JSON Lines execution logger
   models/              shared pydantic data models (data only, no logic)
-  cli.py               `ap-run` entry point (thin layer)
+  cli.py               `ap-run`, `ap-reset-state`, `ap-runs`, `ap-extract` (thin layer: parse, call, print)
   core/                pipeline steps, one module per step
     reference.py       master data + bill history workbooks -> ReferenceData (Task 3)
     po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
@@ -93,6 +96,7 @@ src/ap_automation/
     coding.py          a document that passed every check -> Intacct bill lines or Entrata rows (Task 9)
     approvals.py       required approvers per the approval matrix, and why (Task 9)
     outputs.py         Decisions -> the deliverable files in the run folder (Task 10)
+    pipeline.py        one inbox -> run folder, manifest and ledger records; past runs (Task 11)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -501,14 +505,7 @@ retainage withheld (gross + retainage = bill total).
 **Reset.** `reset_ledger(path, outputs)` renames the ledger to
 `outputs.ledger_backup_name` in the same folder (`ledger.<UTC timestamp>.bak.json`) and
 never deletes or overwrites a backup. The next run then starts from the bill history
-only. Run it from the project root:
-
-```bash
-python -c "from ap_automation.config import load_config; \
-from ap_automation.core.ledger import reset_ledger; \
-c = load_config('config/settings.yaml', 'config/rules.yaml'); \
-print(reset_ledger(c.settings.ledger_path, c.settings.outputs))"
-```
+only. From the command line: `ap-reset-state --confirm`.
 
 To undo a reset, rename the backup back to `ledger.json`.
 
@@ -682,11 +679,96 @@ Entrata file 0008 on 6200-0085 for 1475.00, the exception log 0001 OVERPO, 0004 
 OTHER, 0006 BANKCHG, 0009 UNAPPCO; LIEN and an INFO row for 0014, and approvals.csv lists
 0003 with "Project Manager, Pointe Grand Columbia; VP Construction".
 
+## Running the pipeline
+
+`ap-run --inbox FOLDER` calls `ap_automation.core.pipeline.run_pipeline(config, inbox,
+files, label=..., offline=...)`, which wires the steps above into one run and returns a
+`RunResult` (it prints nothing; the CLI prints the summary).
+
+**Setup.** Any failure here stops the run with a clear message (exit `1`), and the run
+folder keeps a `failed` manifest and the execution log.
+
+1. Config is loaded and validated (exit `2` on an error). The run id is the start time in
+   UTC (`outputs.run_timestamp_format`) and the label, as `outputs.run_id_format`:
+   `20261128T043935Z_batch01`. `runs/<run id>/` is created. An existing folder is never
+   reused.
+2. The execution log (`execution_log.jsonl`) is written into the run folder from here on.
+3. Reference data is loaded (Task 3) and the PO index synced (Task 4). Their warnings go to
+   the log (`step: setup`).
+4. The ledger is loaded (Task 8), and `PriorDocuments` is built: the bill history, the
+   ledger, and the documents decided earlier in this run.
+
+**Per document**, the inbox PDFs (`inputs.invoice_glob`, lock and hidden files skipped) in
+file name order:
+
+1. Extract (Task 5, cache first; `--offline`: cache only). With no invoice, the extraction
+   issues are the holds.
+2. Match (Task 6).
+3. `run_checks` (Task 7) with `prior.for_document(invoice, match)`, so a resend is not
+   checked against its own earlier entry. Then `check_duplicate` (Task 8), added to the
+   checks, and `summarize`: hold codes, routes, primary route, confidence.
+4. Nothing holds it: `code_document` (Task 9). A `CodingError` becomes an OTHER hold with
+   its reason ("cannot be coded: ..."), and the checks are summarized again.
+5. The `Decision` (ENTERED or HELD, with doc type and approval basis). Its ledger record joins
+   the in-run documents at once, so later documents in the same run see it: an entered
+   credit lowers the PO balance for a later invoice, and a second copy in the same batch
+   is a duplicate.
+6. If anything unexpected raises, that document is held OTHER ("processing error:
+   RuntimeError: ...", confidence low), the traceback is logged (`step: processing`), and
+   the run goes on.
+
+**Finish.** `write_outputs` (Task 10) writes the files. If it fails (e.g. the import file
+would be rejected), the run stops, no ledger records are written, and the manifest says
+`failed`. Only after every file is saved are the ledger records appended: ENTERED (with what
+each document billed against) and HELD (with the exception keys and codes). Then the
+manifest is written.
+
+**A run folder** (`runs/<run id>/`, git-ignored):
+
+| File | What it is |
+|---|---|
+| `intacct_import.csv` | Sage Intacct bill import (header only when nothing was entered) |
+| `entrata_handoff.csv` | Stabilized invoices for Property Accounting |
+| `exception_log.csv` | Every held document (HOLD) and notes on entered ones (INFO) |
+| `approvals.csv` | Required approvers of each entered document |
+| `ap_import.xlsx` | The import template with both tabs filled |
+| `manifest.json` | Run id, label, status (and error), start and end time, inbox path, every input file with its SHA-256, the SHA-256 of `settings.yaml` and `rules.yaml`, the prompt hash and each prompt file's SHA-256, model and input mode, code version (package version, git commit, uncommitted changes), counts (documents, entered, held, Intacct bills and lines, Entrata documents and rows, held by code, duplicates, INFO notes, processing errors), PO index and reference warnings, LLM calls, cache hits and tokens, ledger records before and added |
+| `execution_log.jsonl` | One JSON line per step and document: `run`, `reference_load`, `po_index_sync`, `setup`, `extraction`, `matching`, `rules`, `dedupe`, `coding`, `decision`, `outputs`, `ledger` |
+
+The names are `outputs.files`, `outputs.manifest_file` and `logging.execution_log_file`.
+
+### The demo sequence
+
+```bash
+ap-reset-state --confirm                                                   # start from the bill history
+ap-run --inbox input_batches/Invoice_Batch_01 --label batch01
+ap-run --inbox input_batches/Invoice_Batch_01 --label batch01_rerun        # the same batch again
+ap-run --inbox input_batches/Invoice_Batch_02_Rerun --label batch02
+ap-runs
+```
+
+Add `--offline` to run from the extraction cache only. With the cache already filled (or
+seeded from the fixtures) the results are the same, with no API calls.
+
+| Run | Sage Intacct | Entrata | Held |
+|---|---|---|---|
+| 1 Batch 01 | 0002, 0003, 0005, 0010, 0011, 0014 (11 lines) | 0008 | 0001 OVERPO (over by $3,552.07), 0004 NEWVEND; OTHER, 0006 BANKCHG, 0007 DUP (AP-260922), 0009 UNAPPCO; LIEN, 0012 NOPO (suggests PO241088-022), 0013 LIEN; COI, 0015 DUP (AP-260917). INFO: 0014 bill-to correction |
+| 2 Batch 01 again | header only | header only | DUP: 0002, 0003, 0005, 0007, 0008, 0010, 0011, 0014, 0015. Held again with "previously held in run ...": 0004, 0006, 0009, 0012, 0013, and 0001 now over by $1,392.07, because the 0011 credit entered in run 1 counts |
+| 3 Batch 02 | 0016, 0018 (the REVISED HPA-31877: its original, 0012, was only held) | none | DUP: 0017 (of 0010), 0019 (of 0003, same file), 0020 (of 0005) |
+
+`tests/test_pipeline.py` runs this sequence end to end with no API calls: a temporary
+settings copy with temporary state, runs, cache and reference folders, the cache seeded from
+`tests/fixtures/extracted/`, the real input batch folders, `--offline`.
+
+**To start over**, run `ap-reset-state --confirm`. The ledger is renamed to a backup, so the
+next run sees only the bill history. The extraction cache, input files and past run folders
+are kept. To undo it, rename the backup back to `state/ledger.json`.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders and file names (`outputs.files`), LLM model, input mode, retry limits and prompt files, log settings, import file text: DOC_TYPE values, date format, 80-character limit, description and memo templates, approver and approval basis text (`coding`), report formats and columns (`reports`) | `config/settings.yaml` |
+| File and folder paths (including the ledger and its backup name, run folder names and the manifest file), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders and file names (`outputs.files`), LLM model, input mode, retry limits and prompt files, log settings, import file text: DOC_TYPE values, date format, 80-character limit, description and memo templates, approver and approval basis text (`coding`), report formats and columns (`reports`) | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook, including coding: term days, shared software vendor types, one-time service keywords, the Entrata GL keyword map (`coding`) | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -706,7 +788,7 @@ config error: invalid config in rules.yaml:
    it comes from (for example `# Policy §6`).
 2. Edit it. Money is a **quoted** string with cents, e.g. `over_po_tolerance: "1000.00"`.
    Unquoted decimals are rejected because floats are not exact.
-3. Run `ap-run` to validate, then `pytest`.
+3. Run `ap-runs` (it loads and validates the config), then `pytest`.
 
 Examples:
 
@@ -744,6 +826,8 @@ Examples:
 | Move the retainage line to another GL | `gl.retainage_account` |
 | Change the description or a line memo | `coding.descriptions.<category>.<kind>` / `coding.line_memos.<kind>` in `settings.yaml` |
 | Rename an output file | `outputs.files.<file>` in `settings.yaml` |
+| Name run folders differently (e.g. label first) | `outputs.run_id_format` / `run_timestamp_format` in `settings.yaml` |
+| Allow other characters in run labels | `outputs.run_label_pattern` |
 | Rename or reorder exception log / approvals columns | `reports.exception_log_columns` / `reports.approvals_columns` (header text and order) |
 | Add a BOM so Excel opens the CSVs as UTF-8 | `reports.csv_encoding: utf-8-sig` |
 | Skip the filled template workbook | `reports.write_filled_template: false` |
