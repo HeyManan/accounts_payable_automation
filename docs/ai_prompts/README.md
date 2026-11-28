@@ -4,6 +4,15 @@ The prompts used to build this project, one file per task, plus the brainstormin
 which the tasks were planned and the prompts drafted. What the AI did with each prompt, and
 what was corrected, is in [AI_USAGE_LOG.md](../../AI_USAGE_LOG.md).
 
+Tasks 1 to 12 were taken verbatim from the Claude Code session transcripts: every prompt
+typed or pasted in that task's session, with its time (UTC), and a one-line summary of
+Claude's reply after each follow-up. Left out: system reminders, tool calls and their
+output, file contents. A scan for keys, tokens, email addresses and absolute paths found
+none to remove. One session per task, except Task 3, whose prompt was sent twice (the first
+session stopped after one line). The session before Task 1, which drafted CLAUDE.md, is not
+a task and has no file here. The brainstorming chat is a separate tool, so it is still a
+placeholder.
+
 The extraction prompts the tool itself sends to the model at run time are not here. They
 are code, in [`src/ap_automation/prompts/`](../../src/ap_automation/prompts/).
 

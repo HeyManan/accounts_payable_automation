@@ -2,7 +2,9 @@
 
 Branch `task-12-submission`. What was built and corrected: [AI_USAGE_LOG.md, Task 12](../../AI_USAGE_LOG.md).
 
-## Task prompt (to Claude Code)
+## Task prompt (to Claude Code, 2026-11-28 15:19 UTC)
+
+From the Claude Code session `58e91c44`. The message there holds this text twice (it was pasted twice in one message); it is given once here.
 
 ```text
 Read CLAUDE.md, README.md, ASSUMPTIONS.md and AI_USAGE_LOG.md, and look at the whole codebase
@@ -100,9 +102,49 @@ Final check before committing:
 Commit following the commit rules in CLAUDE.md. Don't merge, and list anything you couldn't do.
 ```
 
-## Follow-up and review prompts
+## Follow-up 1 (2026-11-28 16:19 UTC)
 
-<!-- TODO(author): paste each review / follow-up message sent on this branch, in order.
-     Delete this section if there were none. -->
+```text
+Final follow-ups before merging task-12-submission. Do them in this order and commit each part
+separately.
 
-> **PLACEHOLDER: paste the follow-up prompts for Task 12 here (or delete this section).**
+1. Relative paths in outputs
+   Make every path written into manifests, execution logs and reports relative to the project
+   root (no absolute machine paths). Regenerate evidence/ offline from cache/ and confirm the CSVs
+   are unchanged apart from run IDs. Add a test that fails if a manifest or log contains an
+   absolute path.
+
+2. Untrack junk files
+   Stop tracking Office lock files (~$*) and .DS_Store anywhere in the repo (git rm --cached) and
+   add them to .gitignore. Don't touch any other file in ground_truth/ or input_batches/.
+
+3. Snapshot tests
+   Mark the tests that pin today's expected results on the 20 invoices with a `snapshot` pytest
+   marker (registered in pyproject.toml). `pytest -m "not snapshot"` must pass after any rule
+   change in RULE_CHANGES.md; verify that with the over-PO tolerance at $5,000 in a temporary
+   copy. Document both commands in RULE_CHANGES.md and README.
+
+4. Fill docs/ai_prompts/ from the Claude Code transcripts (don't ask me)
+   - Find this project's session transcripts under ~/.claude/projects/ (the folder named after
+     this project's path, .jsonl files). Read them only; don't modify or move them.
+   - For each task session, identify the task from its first user message ("This is Task N: ...")
+     and write docs/ai_prompts/task-NN-<name>.md containing, in order, my messages from that
+     session: the task prompt and every follow-up prompt, verbatim, each with its date, plus a
+     one-line summary of Claude's reply after each follow-up.
+   - Include only my typed messages and pasted prompts. Leave out system reminders, tool calls,
+     tool output, file contents, and anything that looks like a key, token, email address or
+     absolute path under /Users/.
+   - If a task's session can't be found, or one session covered two tasks, say so instead of
+     guessing. Keep the existing task-12 file's content and add its follow-ups.
+   - Leave docs/ai_prompts/brainstorming.md as a placeholder; I'll add it from another chat.
+
+5. CLAUDE.md updates
+   - cache/ is committed so the evidence can be reproduced offline; runs/ and state/ stay ignored.
+   - New rule for future sessions: at the start of a session, save the task prompt verbatim to
+     docs/ai_prompts/, and append follow-up prompts as they come.
+
+Finally: run the full pytest, `pytest -m "not snapshot"` and pyflakes. Show me the list of
+docs/ai_prompts/ files written and anything you couldn't find. Don't merge.
+```
+
+**Claude's reply, in one line:** Made every path in manifests, execution logs and reports relative to the project root and regenerated evidence/ (CSVs unchanged apart from run IDs), with a test against absolute paths; untracked the Office lock files and .DS_Store; marked the tests that pin today's results `snapshot` (measured under the ten RULE_CHANGES.md changes, `pytest -m "not snapshot"` passes under each); filled docs/ai_prompts/ from the session transcripts; updated CLAUDE.md.
