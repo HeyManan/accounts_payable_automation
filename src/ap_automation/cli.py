@@ -84,7 +84,7 @@ def extract_main(argv: Sequence[str] | None = None) -> int:
     settings = config.settings
     folder = next(iter(settings.inputs.invoice_batches.values()))
     out_dir = settings.outputs.extract_dir / folder.name
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = datetime.now(timezone.utc).strftime(settings.outputs.run_timestamp_format)
     logger = ExecutionLogger(out_dir / settings.logging.execution_log_file, run_id)
     try:
         run = extract_folder(folder, config, client, logger=logger,
