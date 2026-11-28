@@ -634,3 +634,20 @@ def test_bad_phone_country_code_is_rejected(tmp_path: Path) -> None:
     _set(data, "payment_details.phone_country_code", "+1")
     with pytest.raises(ConfigError, match="digits only"):
         load_config(_write_settings(tmp_path, data), RULES)
+
+
+# ---------------------------------------------------------------------------
+# approval basis text (Task 10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key, value, error", [
+    ("coding.approval_basis_format", "{title} {gross}", "unknown placeholders ['gross']"),
+    ("coding.approval_basis_labels", {"gross_work": "gross work"}, "needs exactly the keys"),
+])
+def test_approval_basis_settings_are_validated(tmp_path: Path, key: str, value: Any,
+                                               error: str) -> None:
+    data = _raw(SETTINGS)
+    _set(data, key, value)
+    with pytest.raises(ConfigError, match=re.escape(error)):
+        load_config(_write_settings(tmp_path, data), RULES)

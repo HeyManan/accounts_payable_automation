@@ -353,6 +353,12 @@ coding:
   # separator between approvers in the Entrata_Handoff Approver column.
   department_head_format: "{title}, {department}"
   approver_separator: "; "
+  # Why an additional approver is needed (approvals.csv), Policy §13. Placeholders: {title}
+  # the approver, {basis} the label below, {amount} the document's amount, {threshold}.
+  approval_basis_format: "{title}: {basis} {amount} exceeds {threshold}"
+  approval_basis_labels:       # one per rules.yaml approvals additional[].basis value
+    gross_work: gross work
+    bill_total: bill total
 
 logging:
   execution_log_file: execution_log.jsonl   # written inside each run folder

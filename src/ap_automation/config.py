@@ -39,6 +39,9 @@ from ap_automation.models.types import MatchIssueKind
 
 _ROOT_CONTEXT_KEY = "project_root"
 
+# What an additional approver's threshold is compared with (rules.yaml approvals).
+ApprovalBasisKind = Literal["gross_work", "bill_total"]
+
 
 class ConfigError(Exception):
     """Raised when configuration is missing, unreadable or invalid."""
@@ -587,6 +590,9 @@ TEMPLATE_FIELDS: frozenset[str] = frozenset({
     "share_pct", "retainage_pct", "cost_code", "po_line_no",
 })
 APPROVER_FIELDS: frozenset[str] = frozenset({"title", "department"})
+# Placeholders of the approval basis text (Task 10 approvals.csv), e.g. "VP Construction:
+# gross work $148,500.00 exceeds $100,000.00".
+APPROVAL_BASIS_FIELDS: frozenset[str] = frozenset({"title", "basis", "amount", "threshold"})
 
 
 def template_fields(template: str) -> list[str]:
@@ -617,6 +623,7 @@ def _template(allowed: frozenset[str]) -> Callable[[str], str]:
 
 Template = Annotated[str, AfterValidator(_template(TEMPLATE_FIELDS))]
 ApproverTemplate = Annotated[str, AfterValidator(_template(APPROVER_FIELDS))]
+ApprovalBasisTemplate = Annotated[str, AfterValidator(_template(APPROVAL_BASIS_FIELDS))]
 _DOC_KINDS = ("invoice", "pay_application", "credit_memo")  # DocType values that are coded
 
 
@@ -628,6 +635,14 @@ def _description_map(value: dict[str, dict[str, str]]) -> dict[str, dict[str, st
         bad = sorted(set(kinds) - set(_DOC_KINDS))
         if bad:
             raise ValueError(f"{category}: not document kinds: {bad} (use {list(_DOC_KINDS)})")
+    return value
+
+
+def _basis_labels(value: dict[str, str]) -> dict[str, str]:
+    """One label per approval basis (rules.yaml approvals additional[].basis values)."""
+    allowed = set(get_args(ApprovalBasisKind))
+    if set(value) != allowed:
+        raise ValueError(f"needs exactly the keys {sorted(allowed)}, got {sorted(value)}")
     return value
 
 
@@ -661,6 +676,8 @@ class CodingSettings(_StrictModel):
     item_separator: str
     department_head_format: ApproverTemplate
     approver_separator: str
+    approval_basis_format: ApprovalBasisTemplate
+    approval_basis_labels: Annotated[dict[str, str], AfterValidator(_basis_labels)]
 
     def description_template(self, category: str, doc_type: str) -> str | None:
         return self.descriptions.get(category, {}).get(doc_type)
@@ -780,7 +797,7 @@ class PrimaryApprover(_StrictModel):
 class AdditionalApprover(_StrictModel):
     title: str
     threshold: Money
-    basis: Literal["gross_work", "bill_total"]
+    basis: ApprovalBasisKind
 
 
 class ApprovalRule(_StrictModel):

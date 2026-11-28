@@ -128,6 +128,7 @@ def test_0003_gulfline_pay_app_has_work_and_retainage_lines(ref, index, config) 
     assert h.description == "Gulfline Concrete Pay App 3 Pointe Grand Columbia"
     assert r.bill_lines[1].line_memo == "Retainage 10% Pay App 3"
     assert r.approvers == ["Project Manager, Pointe Grand Columbia", "VP Construction"]
+    assert r.approval_basis == ["VP Construction: gross work $148,500.00 exceeds $100,000.00"]
 
 
 def test_0005_coastal_uses_vendor_master_terms(ref, index, config) -> None:
@@ -435,6 +436,9 @@ def test_stabilized_invoice_over_threshold_lists_both_approvers(ref, index, conf
     big = edit(inv("0008"), lines__0__amount="5000.01", subtotal="5000.01", total="5000.01")
     (row,) = code(big, ref, index, config).entrata_rows
     assert row.approver == "Community Manager, Pointe Grand Athens; Regional Property Manager"
+    assert code(big, ref, index, config).approval_basis == [
+        "Regional Property Manager: bill total $5,000.01 exceeds $5,000.00"]
+    assert code("0008", ref, index, config).approval_basis == []
 
 
 # ---------------------------------------------------------------------------

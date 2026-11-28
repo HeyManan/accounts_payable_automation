@@ -1,6 +1,7 @@
 """Required approvers for a document that is entered (Task 9, Policy §13). No LLM.
 
     approvers = required_approvers(invoice, match, ref, config, basis)   # -> list[str]
+    why = approval_basis(invoice, match, config, basis)                  # -> list[str]
 
 Which rule applies (rules.yaml `approvals`):
 
@@ -24,6 +25,7 @@ from decimal import Decimal
 
 from ap_automation.config import AdditionalApprover, ApprovalRule, Config
 from ap_automation.core import reference as refdata
+from ap_automation.core.rules import usd
 from ap_automation.models import ExtractedInvoice, MatchResult, ReferenceData
 
 # Internal names (DocType value, rules.yaml approvals keys and basis / source values).
@@ -119,3 +121,25 @@ def required_approvers(
     names = [primary_approver(key, rule, match, ref, config)]
     names += [a.title for a in additional_approvers(rule, basis)]
     return list(dict.fromkeys(names))
+
+
+def basis_notes(rule: ApprovalRule, basis: ApprovalBasis, config: Config) -> list[str]:
+    """Why each additional approver is needed, as settings.yaml coding.approval_basis_format
+    writes it ("VP Construction: gross work $148,500.00 exceeds $100,000.00")."""
+    coding = config.settings.coding
+    return [coding.approval_basis_format.format(
+                title=a.title, basis=coding.approval_basis_labels[a.basis],
+                amount=usd(basis.amount(a.basis)), threshold=usd(a.threshold))
+            for a in additional_approvers(rule, basis)]
+
+
+def approval_basis(
+    invoice: ExtractedInvoice,
+    match: MatchResult,
+    config: Config,
+    basis: ApprovalBasis | None = None,
+) -> list[str]:
+    """The basis of every additional approver the document needs (empty when none)."""
+    basis = basis or basis_for(invoice)
+    _, rule = rule_for(invoice, match, config)
+    return basis_notes(rule, basis, config)
