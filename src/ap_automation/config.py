@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import string
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -579,6 +580,92 @@ class LoggingSettings(_StrictModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
+# Placeholders the coding templates may use (Task 9). Names, not values: coding fills them.
+TEMPLATE_FIELDS: frozenset[str] = frozenset({
+    "vendor_name", "vendor_short", "invoice_no", "application_no", "project_id",
+    "project_name", "reference_no", "original_invoice", "item", "tax", "entity",
+    "share_pct", "retainage_pct", "cost_code", "po_line_no",
+})
+APPROVER_FIELDS: frozenset[str] = frozenset({"title", "department"})
+
+
+def template_fields(template: str) -> list[str]:
+    """The placeholder names in a str.format template ("{item} x" -> ["item"])."""
+    try:
+        parsed = list(string.Formatter().parse(template))
+    except ValueError as exc:
+        raise ValueError(f"invalid template {template!r}: {exc}") from exc
+    names = []
+    for _, name, spec, conversion in parsed:
+        if name is None:
+            continue
+        if not name.isidentifier() or spec or conversion:
+            raise ValueError(f"template {template!r}: use plain {{name}} placeholders only")
+        names.append(name)
+    return names
+
+
+def _template(allowed: frozenset[str]) -> Callable[[str], str]:
+    def check(value: str) -> str:
+        unknown = sorted(set(template_fields(value)) - allowed)
+        if unknown:
+            raise ValueError(f"unknown placeholders {unknown} (use {sorted(allowed)})")
+        return value
+
+    return check
+
+
+Template = Annotated[str, AfterValidator(_template(TEMPLATE_FIELDS))]
+ApproverTemplate = Annotated[str, AfterValidator(_template(APPROVER_FIELDS))]
+_DOC_KINDS = ("invoice", "pay_application", "credit_memo")  # DocType values that are coded
+
+
+def _description_map(value: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """Category -> document kind -> template; names must be categories and coded kinds."""
+    for category, kinds in value.items():
+        if category not in _CATEGORY_KEYS:
+            raise ValueError(f"{category!r} is not a category (use {sorted(_CATEGORY_KEYS)})")
+        bad = sorted(set(kinds) - set(_DOC_KINDS))
+        if bad:
+            raise ValueError(f"{category}: not document kinds: {bad} (use {list(_DOC_KINDS)})")
+    return value
+
+
+class CodingDocTypes(_StrictModel):
+    bill: str
+    adjustment: str
+
+
+class LineMemos(_StrictModel):
+    job_cost: Template
+    job_cost_taxed: Template
+    pay_app_work: Template
+    pay_app_retainage: Template
+    allocated: Template
+    one_time: Template
+    corporate: Template
+
+
+class CodingSettings(_StrictModel):
+    """Task 9: text and formats of the import file and the Entrata handoff."""
+
+    # " " separators must not be stripped.
+    model_config = ConfigDict(**{**_StrictModel.model_config, "str_strip_whitespace": False})
+
+    doc_types: CodingDocTypes
+    date_format: Annotated[str, AfterValidator(_timestamp_format)]
+    max_text_length: PositiveInt
+    vendor_short_words: PositiveInt
+    descriptions: Annotated[dict[str, dict[str, Template]], AfterValidator(_description_map)]
+    line_memos: LineMemos
+    item_separator: str
+    department_head_format: ApproverTemplate
+    approver_separator: str
+
+    def description_template(self, category: str, doc_type: str) -> str | None:
+        return self.descriptions.get(category, {}).get(doc_type)
+
+
 class Settings(_StrictModel):
     project_root: Path
     env_file: ProjectPath
@@ -588,6 +675,7 @@ class Settings(_StrictModel):
     outputs: Outputs
     llm: LLMSettings
     logging: LoggingSettings
+    coding: CodingSettings
 
     @property
     def ledger_path(self) -> Path:
@@ -891,6 +979,55 @@ class Rounding(_StrictModel):
         return self
 
 
+def _term_key(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _term_days(value: dict[str, int]) -> dict[str, int]:
+    seen: dict[str, str] = {}
+    for term in value:
+        key = _term_key(term)
+        if key in seen:
+            raise ValueError(f"terms {seen[key]!r} and {term!r} are the same")
+        seen[key] = term
+    return value
+
+
+Keywords = Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
+
+
+class EntrataGLKeywords(_StrictModel):
+    gl: str
+    keywords: Keywords
+
+
+class CodingRules(_StrictModel):
+    """Task 9 coding policy values that are not in the master data workbook."""
+
+    # Vendors tab Terms -> days to the due date (Policy §7).
+    term_days: Annotated[dict[str, NonNegativeInt], AfterValidator(_term_days)] = Field(
+        min_length=1)
+    # Vendor Type values of shared corporate software vendors (Policy §2).
+    shared_software_vendor_types: Keywords
+    # Words marking a one-time service line on a shared software invoice (Policy §2).
+    one_time_service_keywords: Keywords
+    # Entrata GL per keyword (Policy §3).
+    entrata_gl_keywords: list[EntrataGLKeywords] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_gls(self) -> CodingRules:
+        gls = [e.gl for e in self.entrata_gl_keywords]
+        repeated = sorted({g for g in gls if gls.count(g) > 1})
+        if repeated:
+            raise ValueError(f"entrata_gl_keywords lists {repeated} more than once")
+        return self
+
+    def days_for(self, term: str) -> int | None:
+        """Days for a vendor master term (case and spacing ignored), or None if unknown."""
+        key = _term_key(term)
+        return next((d for t, d in self.term_days.items() if _term_key(t) == key), None)
+
+
 class Rules(_StrictModel):
     categories: Categories
     gl: GLRules
@@ -906,6 +1043,7 @@ class Rules(_StrictModel):
     lien_waiver: LienWaiverRules
     coi: CoiRules
     duplicates: DuplicateRules
+    coding: CodingRules
 
 
 # ---------------------------------------------------------------------------
