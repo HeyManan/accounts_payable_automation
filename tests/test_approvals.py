@@ -118,3 +118,38 @@ def test_project_without_approver_raises(ref, index, config) -> None:
     ref2 = ref.model_copy(update={"projects": {**ref.projects, "310522": p}})
     with pytest.raises(ap.ApprovalError, match="has no Approver"):
         ap.required_approvers(invoice, match, ref2, config)
+
+
+# ---------------------------------------------------------------------------
+# The basis of each additional approver (Task 10 approvals.csv)
+# ---------------------------------------------------------------------------
+
+
+def basis_notes(name: str, ref, index, config, gross: str, total: str | None = None) -> list[str]:
+    invoice = inv(name)
+    match = mt.match_invoice(invoice, ref, index, config)
+    basis = ap.ApprovalBasis(gross_work=D(gross), bill_total=D(total or gross))
+    return ap.approval_basis(invoice, match, config, basis)
+
+
+def test_basis_names_the_amount_and_the_threshold(ref, index, config) -> None:
+    assert basis_notes("0003", ref, index, config, "148500.00", "133650.00") == [
+        "VP Construction: gross work $148,500.00 exceeds $100,000.00"]
+
+
+def test_no_basis_without_an_additional_approver(ref, index, config) -> None:
+    assert basis_notes("0003", ref, index, config, "100000.00") == []
+    assert basis_notes("0011", ref, index, config, "-2160.00") == []
+
+
+def test_basis_uses_the_bill_total_where_configured(ref, index, config) -> None:
+    assert basis_notes("0008", ref, index, config, "5000.01") == [
+        "Regional Property Manager: bill total $5,000.01 exceeds $5,000.00"]
+
+
+def test_basis_text_is_config(ref, index, config) -> None:
+    changed = config.model_copy(update={"settings": config.settings.model_copy(update={
+        "coding": config.settings.coding.model_copy(update={
+            "approval_basis_format": "{basis} of {amount} > {threshold} needs {title}"})})})
+    assert basis_notes("0003", ref, index, changed, "148500.00") == [
+        "gross work of $148,500.00 > $100,000.00 needs VP Construction"]

@@ -10,6 +10,7 @@ There are no silent defaults.
 
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import string
@@ -35,9 +36,12 @@ from pydantic import (
 )
 
 from ap_automation.models.reference import Vendor  # models never import config
-from ap_automation.models.types import MatchIssueKind
+from ap_automation.models.types import Category, DocType, MatchIssueKind
 
 _ROOT_CONTEXT_KEY = "project_root"
+
+# What an additional approver's threshold is compared with (rules.yaml approvals).
+ApprovalBasisKind = Literal["gross_work", "bill_total"]
 
 
 class ConfigError(Exception):
@@ -289,9 +293,18 @@ class ImportTemplateSheets(_StrictModel):
     entrata_handoff: str
 
 
+class FieldGuideColumns(_StrictModel):
+    """How the Field_Guide tab marks a required import column (Task 10 validation)."""
+
+    field: str                      # header of the column naming the import field
+    required: str                   # header of the "Required" column
+    required_values: list[str] = Field(min_length=1)   # values meaning required (case ignored)
+
+
 class ImportTemplateWorkbook(_StrictModel):
     path: ProjectPath
     sheets: ImportTemplateSheets
+    field_guide: FieldGuideColumns
 
 
 def _project_pattern(value: str | None) -> str | None:
@@ -540,6 +553,32 @@ def _timestamp_format(value: str) -> str:
     return value
 
 
+def _file_name(value: str) -> str:
+    if Path(value).name != value or value in (".", ".."):
+        raise ValueError("must be a plain file name, without folders")
+    return value
+
+
+FileName = Annotated[str, AfterValidator(_file_name)]
+
+
+class OutputFiles(_StrictModel):
+    """Task 10: the deliverable files written into each run folder."""
+
+    intacct_import: FileName
+    entrata_handoff: FileName
+    exception_log: FileName
+    approvals: FileName
+    filled_template: FileName
+
+    @model_validator(mode="after")
+    def _unique(self) -> OutputFiles:
+        names = list(self.model_dump().values())
+        if len(set(names)) != len(names):
+            raise ValueError("output file names must be different")
+        return self
+
+
 class Outputs(_StrictModel):
     runs_dir: ProjectPath
     state_dir: ProjectPath
@@ -550,6 +589,8 @@ class Outputs(_StrictModel):
     po_index_file: str
     cache_dir: ProjectPath
     extract_dir: ProjectPath
+    files: OutputFiles
+    staging_prefix: FileName   # temporary folder inside the run folder (Task 10)
 
 
 class LLMSettings(_StrictModel):
@@ -587,6 +628,9 @@ TEMPLATE_FIELDS: frozenset[str] = frozenset({
     "share_pct", "retainage_pct", "cost_code", "po_line_no",
 })
 APPROVER_FIELDS: frozenset[str] = frozenset({"title", "department"})
+# Placeholders of the approval basis text (Task 10 approvals.csv), e.g. "VP Construction:
+# gross work $148,500.00 exceeds $100,000.00".
+APPROVAL_BASIS_FIELDS: frozenset[str] = frozenset({"title", "basis", "amount", "threshold"})
 
 
 def template_fields(template: str) -> list[str]:
@@ -617,6 +661,7 @@ def _template(allowed: frozenset[str]) -> Callable[[str], str]:
 
 Template = Annotated[str, AfterValidator(_template(TEMPLATE_FIELDS))]
 ApproverTemplate = Annotated[str, AfterValidator(_template(APPROVER_FIELDS))]
+ApprovalBasisTemplate = Annotated[str, AfterValidator(_template(APPROVAL_BASIS_FIELDS))]
 _DOC_KINDS = ("invoice", "pay_application", "credit_memo")  # DocType values that are coded
 
 
@@ -628,6 +673,14 @@ def _description_map(value: dict[str, dict[str, str]]) -> dict[str, dict[str, st
         bad = sorted(set(kinds) - set(_DOC_KINDS))
         if bad:
             raise ValueError(f"{category}: not document kinds: {bad} (use {list(_DOC_KINDS)})")
+    return value
+
+
+def _basis_labels(value: dict[str, str]) -> dict[str, str]:
+    """One label per approval basis (rules.yaml approvals additional[].basis values)."""
+    allowed = set(get_args(ApprovalBasisKind))
+    if set(value) != allowed:
+        raise ValueError(f"needs exactly the keys {sorted(allowed)}, got {sorted(value)}")
     return value
 
 
@@ -661,9 +714,74 @@ class CodingSettings(_StrictModel):
     item_separator: str
     department_head_format: ApproverTemplate
     approver_separator: str
+    approval_basis_format: ApprovalBasisTemplate
+    approval_basis_labels: Annotated[dict[str, str], AfterValidator(_basis_labels)]
 
     def description_template(self, category: str, doc_type: str) -> str | None:
         return self.descriptions.get(category, {}).get(doc_type)
+
+
+# Columns of the report files (Task 10). Names, not headers: settings.yaml `reports` maps
+# each name to its header, in column order.
+EXCEPTION_LOG_FIELDS: tuple[str, ...] = (
+    "status", "source_file", "vendor_id", "vendor_name", "invoice_no", "amount",
+    "exception_codes", "reasons", "primary_route", "routes", "confidence", "confidence_reason",
+)
+APPROVALS_FIELDS: tuple[str, ...] = (
+    "source_file", "vendor_id", "vendor_name", "invoice_no", "doc_type", "system", "category",
+    "amount", "approvers", "approval_basis",
+)
+REASON_FIELDS: frozenset[str] = frozenset({"code", "reason"})
+
+
+def _columns(fields: Sequence[str]) -> Callable[[dict[str, str]], dict[str, str]]:
+    def check(value: dict[str, str]) -> dict[str, str]:
+        missing = [f for f in fields if f not in value]
+        unknown = [f for f in value if f not in fields]
+        if missing or unknown:
+            raise ValueError(f"columns must be exactly {list(fields)} (in any order); "
+                             f"missing {missing}, unknown {unknown}")
+        headers = [h.strip() for h in value.values()]
+        if any(not h for h in headers) or len(set(headers)) != len(headers):
+            raise ValueError("column headers must be filled and different")
+        return value
+
+    return check
+
+
+def _labels(keys: Sequence[str]) -> Callable[[dict[str, str]], dict[str, str]]:
+    def check(value: dict[str, str]) -> dict[str, str]:
+        if set(value) != set(keys):
+            raise ValueError(f"needs exactly the keys {sorted(keys)}, got {sorted(value)}")
+        return value
+
+    return check
+
+
+def _encoding(value: str) -> str:
+    try:
+        codecs.lookup(value)
+    except LookupError as exc:
+        raise ValueError(f"unknown text encoding {value!r}") from exc
+    return value
+
+
+class ReportSettings(_StrictModel):
+    """Task 10: how the deliverable files are written. File names are `outputs.files`."""
+
+    # "; " separators must not be stripped.
+    model_config = ConfigDict(**{**_StrictModel.model_config, "str_strip_whitespace": False})
+
+    csv_encoding: Annotated[str, AfterValidator(_encoding)]
+    write_filled_template: bool
+    xlsx_amount_format: str
+    list_separator: str
+    hold_reason_format: Annotated[str, AfterValidator(_template(REASON_FIELDS))]
+    doc_type_labels: Annotated[dict[str, str], AfterValidator(_labels(get_args(DocType)))]
+    category_labels: Annotated[dict[str, str], AfterValidator(_labels(get_args(Category)))]
+    exception_log_columns: Annotated[dict[str, str],
+                                     AfterValidator(_columns(EXCEPTION_LOG_FIELDS))]
+    approvals_columns: Annotated[dict[str, str], AfterValidator(_columns(APPROVALS_FIELDS))]
 
 
 class Settings(_StrictModel):
@@ -676,6 +794,7 @@ class Settings(_StrictModel):
     llm: LLMSettings
     logging: LoggingSettings
     coding: CodingSettings
+    reports: ReportSettings
 
     @property
     def ledger_path(self) -> Path:
@@ -780,7 +899,7 @@ class PrimaryApprover(_StrictModel):
 class AdditionalApprover(_StrictModel):
     title: str
     threshold: Money
-    basis: Literal["gross_work", "bill_total"]
+    basis: ApprovalBasisKind
 
 
 class ApprovalRule(_StrictModel):

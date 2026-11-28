@@ -231,6 +231,7 @@ class Decision(DataModel):
     vendor_name: str | None = None
     invoice_no: str | None = None
     amount: Money | None = None
+    doc_type: DocType | None = None  # Task 10: as extracted (invoice, pay_application, ...)
     category: Category | None = None
     system: str | None = None
     status: DecisionStatus
@@ -239,6 +240,8 @@ class Decision(DataModel):
     confidence: Confidence
     confidence_reason: str
     approvers: list[str] = Field(default_factory=list)
+    # Task 10: why each additional approver is needed (CodingResult.approval_basis).
+    approval_basis: list[str] = Field(default_factory=list)
     bill_lines: list[BillLine] = Field(default_factory=list)
     entrata_rows: list[EntrataRow] = Field(default_factory=list)
     info_notes: list[str] = Field(default_factory=list)

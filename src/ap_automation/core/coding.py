@@ -106,6 +106,8 @@ class CodingResult(DataModel):
     system: str
     total: Money
     approvers: list[str] = Field(min_length=1)
+    # Why each additional approver is needed (Task 10 approvals.csv); empty when none.
+    approval_basis: list[str] = Field(default_factory=list)
     bill_lines: list[BillLine] = Field(default_factory=list)
     entrata_rows: list[EntrataRow] = Field(default_factory=list)
 
@@ -854,10 +856,12 @@ def _description_template(ctx: CodingContext) -> str:
     return template
 
 
-def _approvers(ctx: CodingContext, gross: Decimal) -> list[str]:
+def _approvers(ctx: CodingContext, gross: Decimal) -> tuple[list[str], list[str]]:
+    """(approvers, basis of each additional approver)."""
     basis = appr.ApprovalBasis(gross_work=gross, bill_total=ctx.invoice.total)  # type: ignore[arg-type]
     try:
-        return appr.required_approvers(ctx.invoice, ctx.match, ctx.ref, ctx.config, basis)
+        return (appr.required_approvers(ctx.invoice, ctx.match, ctx.ref, ctx.config, basis),
+                appr.approval_basis(ctx.invoice, ctx.match, ctx.config, basis))
     except appr.ApprovalError as exc:
         raise CodingError(f"approvers: {exc}") from exc
 
@@ -913,11 +917,12 @@ def _code(
     system = getattr(config.rules.categories, ctx.category).system
 
     if ctx.category == STABILIZED:
-        approvers = _approvers(ctx, total)
+        approvers, why = _approvers(ctx, total)
         rows = entrata_rows(ctx, dates, approvers, supdoc)
         validate_entrata_rows(rows, ctx)
         return CodingResult(supdoc_id=supdoc, category=ctx.category, system=system,  # type: ignore[arg-type]
-                            total=total, approvers=approvers, entrata_rows=rows)
+                            total=total, approvers=approvers, approval_basis=why,
+                            entrata_rows=rows)
 
     gross = total
     if ctx.category == CONSTRUCTION:
@@ -929,9 +934,10 @@ def _code(
         lines = corporate_lines(ctx)
     bill_lines = _bill_lines(ctx, lines, dates, supdoc)
     validate_bill_lines(bill_lines, ctx)
-    approvers = _approvers(ctx, gross)
+    approvers, why = _approvers(ctx, gross)
     return CodingResult(supdoc_id=supdoc, category=ctx.category, system=system,  # type: ignore[arg-type]
-                        total=total, approvers=approvers, bill_lines=bill_lines)
+                        total=total, approvers=approvers, approval_basis=why,
+                        bill_lines=bill_lines)
 
 
 def log_coding(
@@ -949,6 +955,7 @@ def log_coding(
         "system": result.system,
         "total": result.total,
         "approvers": result.approvers,
+        "approval_basis": result.approval_basis,
         "dates": dates,
         "bill_lines": [ln.model_dump(mode="json") for ln in result.bill_lines],
         "entrata_rows": [r.model_dump(mode="json") for r in result.entrata_rows],
