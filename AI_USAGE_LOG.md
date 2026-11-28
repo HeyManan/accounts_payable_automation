@@ -363,3 +363,50 @@ to 850 output tokens (pay applications are at the high end). Total 190,329 input
 output tokens, about **$1.03** at $4 / $20 per million (Opus 5.5), roughly $0.054 per
 document. Development calls on top of that: the 3-document pilot (30,481 in / 2,241 out, about
 $0.17) and the schema probes (about 25,000 input tokens, about $0.10). About $1.30 in all.
+
+---
+
+## Task 6: Matching (2026-11-27)
+
+**Task.** First, turn off the LLM refusal fallback (`llm.fallbacks: null`) without
+invalidating the committed extraction fixtures. Then build `core/match.py`: from an
+`ExtractedInvoice`, the reference data and the PO index, work out the vendor, the purchase
+document, project, category, system, entity, department, bill-to validity and the PO line
+for each invoice line, and report problems as typed issues. No LLM, no exception codes. Tests
+on the 20 committed fixtures against a list of expected results, plus unit tests for each
+problem case.
+
+**What the AI did.**
+- Fallback: checked that the setting is not in the cache key or the fixture check and that
+  all 20 fixtures have `served_model == model`. Added that check to the fixture test, split
+  the request test into "off by default" and "on when enabled", and fixed the config test
+  that assumed it was on. The fixtures were not regenerated.
+- Read the policy, the brief, the PO index entries, the vendor and entity tabs and every
+  fixture's reference, vendor, bill-to, ship-to and lines before designing anything.
+- Measured rapidfuzz scorers on the real data before choosing thresholds. Vendor names:
+  `token_sort_ratio` after dropping legal suffixes puts true matches at 92-100 and the
+  closest wrong vendor below 60. PO lines: plain fuzzy ratios were too weak (the telehandler
+  line scored 50 against 33, and `partial_token_set_ratio` gave 100 to both lines). So it
+  built a word-overlap score where a word counts by how well it separates the PO's lines.
+  Every real line now scores 100 on its line and 0 on the other.
+- Extended the models (typed `MatchIssue`, optional score / reference / reason /
+  change-order fields, `fuzzy` method), added `settings.yaml matching` and the
+  `requires_purchase_doc` / `vendor_fields` category keys with validation, and wrote
+  `core/match.py`, with 65 matching tests and 11 config tests.
+
+**What was corrected or decided along the way.**
+- The PO index test that forbids `entry.doc` outside the index module flagged the module's
+  own `.doc` attributes (any attribute named `doc`). They were renamed to `purchase_doc`.
+- `on` in the stopword list loaded as a YAML boolean. It is now quoted.
+- Issue messages were reworded after reading them as an AP reviewer would: the vendor
+  master note in quotes, the score labelled, the ship-to shown once, and the line basis
+  listing only the words that decided it.
+- The likely-PO cost code fit first read only invoice lines, so a pay application without a
+  reference could not get it. It now reads pay application lines too.
+- A test assumed 0013's ship-to was blank. It prints "Pointe Grand Columbia", so the test
+  was rewritten around that.
+- Decisions recorded in ASSUMPTIONS #68-78. 0004 also gets `project_unconfirmed`: every
+  document without a category carries an issue saying why. Inactive vendors are scored
+  too, so a name closest to merged V1092 is reported, not quietly matched to V1002. With a
+  PO, a name that clearly belongs to another vendor is `vendor_mismatch` and the PO's
+  vendor ID is kept.

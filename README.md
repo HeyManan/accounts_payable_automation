@@ -9,12 +9,12 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 5**: configuration, shared data models, the reference data loader, the
-> PO / contract index and LLM invoice extraction. `ap-run` loads and validates the
+> Status: **Task 6**: configuration, shared data models, the reference data loader, the
+> PO / contract index, LLM invoice extraction and matching. `ap-run` loads and validates the
 > configuration and prints `config OK`. `ap-extract` extracts one inbox folder with the LLM.
-> The loader (`core/reference.py`), the PO index (`core/po_index.py`) and extraction
-> (`core/extract.py`) are library steps; `ap-run` does not call them yet (the pipeline,
-> Task 11, will).
+> The loader (`core/reference.py`), the PO index (`core/po_index.py`), extraction
+> (`core/extract.py`) and matching (`core/match.py`) are library steps; `ap-run` does not
+> call them yet (the pipeline, Task 11, will).
 
 ## Setup
 
@@ -26,6 +26,8 @@ source .venv/bin/activate
 pip install -e ".[dev]"     # or `pip install -e .` without the dev tools (pyflakes)
 cp .env.example .env        # then set ANTHROPIC_API_KEY=... (only needed for invoice extraction)
 ```
+
+Set up before Task 6? Run `pip install -e ".[dev]"` again: matching added `rapidfuzz`.
 
 Check it:
 
@@ -76,6 +78,7 @@ src/ap_automation/
     reference.py       master data + bill history workbooks -> ReferenceData (Task 3)
     po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
     extract.py         invoice PDF -> ExtractedInvoice with the LLM, checks, cache (Task 5)
+    match.py           ExtractedInvoice -> MatchResult: vendor, PO, project, entity, lines (Task 6)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -102,7 +105,7 @@ calls, no rules.
 | `PurchaseDoc` (+ `PurchaseDocLine`, `ChangeOrder`) | A PO, subcontract or service agreement | Task 4 PO index |
 | `PurchaseDocIndex` (+ `PurchaseDocIndexEntry`) | The saved PO index: one entry per contracts-folder file | Task 4 PO index |
 | `ExtractedInvoice` (+ vendor, line and pay-app parts) | What the LLM read from one PDF; the LLM output schema is derived from its JSON Schema | Task 5 extraction |
-| `MatchResult` (+ `LineMatch`) | Vendor, purchase doc, project, category, entity, line mapping | Task 6 matching |
+| `MatchResult` (+ `LineMatch`, `MatchIssue`) | Vendor, purchase doc, project, category, entity, bill-to, line mapping, and the issues found | Task 6 matching |
 | `CheckResult` | Outcome of one rule check (HOLD or INFO, with the reason) | Task 7 rules, Task 8 dedupe |
 | `BillLine` | One Sage Intacct import row (template columns in snake_case, same order) | Task 9 coding |
 | `EntrataRow` | One Entrata handoff row | Task 9 coding |
@@ -366,11 +369,43 @@ pytest tests/test_extract_fixtures.py
 APINBOX_0019 has the same bytes as 0003, so it comes from the cache (`cache_hit: true`,
 no tokens) with its own file name.
 
+## Matching
+
+`ap_automation.core.match.match_invoice(invoice, reference, po_index, config, logger=None)`
+ties one `ExtractedInvoice` to the vendor master, the PO index and the master data and
+returns a `MatchResult`. `match_all` does a list. No LLM: everything is deterministic
+Python. Matching reports what it found and what is wrong as **issues**. Turning issues into
+exception codes, holds and routes is the rules step (Task 7). A value that cannot be
+determined is `None`, with an issue saying why. Nothing is guessed.
+
+| Step | How | Issues |
+|---|---|---|
+| Reference | Purchase document numbers are pulled out of `reference_raw` with `matching.reference.purchase_doc_patterns` ("Subcontract SC2410315-03" → SC2410315-03, "PO 2410315-008" → PO2410315-008) and looked up with `get_purchase_doc`. Only an active entry is used, through `usable_purchase_doc`. A reference with no such number (LedgerLoop's "Order Form OF-2024-0332") is kept as `reference_no` | `no_reference`, `reference_not_found`, `reference_inactive` (with the index's `inactive_reason`), `reference_ambiguous` (two numbers), `reference_not_purchase_doc` (a non-indexed reference where the category needs a purchase document, or the category is unknown) |
+| Vendor | With a purchase document: its vendor ID, confirmed by the printed name. Without one: the name against the vendor master, equal after normalizing (case, punctuation, `&` = `and`, `matching.legal_suffixes`), then rapidfuzz with `matching.vendor_name.threshold` and `margin` over the next vendor. Inactive vendors are never chosen. `vendor_match_method` is `purchase_doc`, `exact_name`, `normalized_name` or `fuzzy`, with `vendor_match_score` | `vendor_not_found`, `vendor_ambiguous`, `vendor_inactive` (e.g. V1092, with its "Merged into V1002" note), `vendor_mismatch` (the name clearly matches another vendor than the PO's), `vendor_unconfirmed` |
+| Project, category, entity | The project comes only from the purchase document, never from the ship-to or bill-to text. The category comes from the project status (`rules.yaml categories`). Construction posts to `categories.construction.entity` / `department` (HPC / OPS). Stabilized posts to the project's owner entity, in Entrata. With no purchase document the document is corporate only if all `categories.corporate.vendor_fields` are filled for the vendor (LedgerLoop: Owner Dept IT, Default GL 66025): entity HCM, department = the vendor's Owner Dept | `project_unconfirmed`, `project_system_conflict` |
+| Bill-to | Valid when the bill-to name or its c/o name (`matching.care_of_markers`) is a legal entity on the Entities tab, legal suffixes ignored. A valid bill-to that differs from the posting entity is `bill_to_corrected_from` (0014 "Hillpointe, LLC" → HLLC, posted to HPC: an INFO note for Task 7) | `bill_to_invalid` (0004 "Hillpointe Development"), `bill_to_missing` |
+| Lines | A one-line PO or subcontract takes every line. On a multi-line PO or a service agreement with fee components, each invoice line is matched by word overlap: words that appear on every PO line do not count, so "Delivery and pickup, telehandler" goes to the telehandler line (`matching.invoice_lines` threshold and margin). A service agreement without components maps the whole invoice to the agreement. Pay application lines that name a change order are linked to it in the subcontract's log (`LineMatch.change_order_id`). Tax is not a line here | `line_unmapped`, `change_order_not_in_log` |
+| Likely PO | Only with no usable purchase document and no category: the vendor's active documents are scored by unit rate, project text and cost code fit (`matching.likely_purchase_doc`). A clear winner is `likely_purchase_doc_no`, with the reason, for the exception log. It is never used for the project, lines or coding | none |
+
+Every issue is a `MatchIssue` with a `kind` (the fixed list `MatchIssueKind` in
+`models/types.py`) and a plain-English `message` with the values involved, e.g.
+`line_unmapped: invoice line 2 'Delivery and pickup' cannot be tied to one line of
+PO2410315-014 (scores: line 1 0, line 2 0; needs 60 and 30 ahead)`.
+`MatchResult.issue_kinds` lists the kinds. Each `LineMatch.basis` says why the line went
+where it did. With a logger, one execution-log event per document (`step: matching`,
+result `OK` or `WARN` with issues) holds the whole match result and the issue kinds.
+
+On Batch 01 and 02, 18 of 20 documents match with no issue. 0004 has `no_reference`,
+`vendor_not_found`, `project_unconfirmed` and `bill_to_invalid`. 0012 has `no_reference`
+and `project_unconfirmed`, with the suggestion PO241088-022 ($38.40 per ton, against
+$41.10 on PO2410315-019). 0014 has no issue and `bill_to_corrected_from: HLLC`. 0009's
+"Change Order 2" line is linked to CO2, which is pending; Task 7 checks that.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
+| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -406,6 +441,10 @@ Examples:
 | Post Future-dated bills to the open period instead of holding them | `periods.future_dated_action: post_to_open` |
 | A PO / contract template label changed | `inputs.contract_layout.<template>.fields.<field>` in `settings.yaml` |
 | Treat another change-order status as not executed | `inputs.contract_layout.subcontract.change_orders.not_executed_markers` |
+| Corporate invoices must also bill against a PO | `categories.corporate.requires_purchase_doc: true` |
+| Mark corporate vendors by Owner Dept only | `categories.corporate.vendor_fields: [owner_dept]` |
+| Stricter fuzzy vendor matching | `matching.vendor_name.threshold` / `margin` in `settings.yaml` |
+| Recognise another purchase document number format | add a regex with `(?P<doc_no>...)` to `matching.reference.purchase_doc_patterns` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

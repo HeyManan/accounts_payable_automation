@@ -500,3 +500,106 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
 67. **Credit memo number.** The credit memo's "Credit Memo No." (`CM-PBS-604102`) goes in
     `invoice_no`, as the field description says ("invoice, credit memo or application
     number"). The original invoice it credits is in `original_invoice_ref`.
+
+## Matching (Task 6)
+
+68. **What was added to the Task 2 match models.** `MatchResult.issues` was `list[str]` and
+    is now `list[MatchIssue]` (`kind` from the fixed `MatchIssueKind` list, plus a
+    plain-English `message`), because Task 7 needs the kind to choose a code. Nothing read
+    `issues` before. Added, all optional: `MatchResult.vendor_match_score` (0-100 name
+    similarity), `reference_no` (the number pulled out of the reference, indexed or not,
+    e.g. `OF-2024-0332`), `likely_purchase_doc_reason` (why the hint was given), and
+    `LineMatch.change_order_id` (the CO a pay application line bills). `VendorMatchMethod`
+    gained `fuzzy`. `purchase_doc_no` is set only for an active index entry. The issue kinds
+    beyond the task's list are `reference_ambiguous`, `reference_not_purchase_doc`,
+    `vendor_inactive`, `vendor_unconfirmed` and `bill_to_missing`.
+
+69. **Where matching config lives.** Reading tolerances and patterns are in `settings.yaml
+    matching` (reference patterns, legal suffixes, c/o markers, fuzzy thresholds and margins,
+    the change-order pattern, likely-PO weights). Policy is in `rules.yaml categories`:
+    `requires_purchase_doc` per category and `corporate.vendor_fields`. The thresholds were
+    set from the real data: true vendor matches score 92 to 100 and the closest wrong vendor
+    below 60; every real invoice line scores 100 on its PO line and 0 on the other.
+
+70. **Which categories need a purchase document.** Construction does (Policy §6). Stabilized
+    does too: §6 says its invoices must match the service agreement's monthly fee, and without
+    the agreement the property cannot be identified. Corporate does not (§2 "No project").
+    `requires_purchase_doc` only decides whether a reference that is not an indexed
+    document (an order form, a quote) is reported. `no_reference` is always reported, and
+    Task 7 decides what it means per category.
+
+71. **How a corporate vendor is known.** With no purchase document, a document is corporate
+    only if every Vendors tab field in `categories.corporate.vendor_fields` is filled for its
+    vendor (`owner_dept` and `default_gl`; LedgerLoop V1008 has IT and 66025). Otherwise the
+    category is unknown and `project_unconfirmed` is reported. Invoices do not name a
+    requesting department, so the corporate department is the vendor's Owner Dept (§2). The
+    entity is `categories.corporate.entity` (HCM); splitting shared software across entities
+    is coding (Task 9).
+
+72. **Reading the reference.** Purchase document numbers are found with the configured
+    patterns, case ignored, spaces inside removed ("PO 2410315-008" and "Customer PO:
+    po2410315-008" both find PO2410315-008), and looked up with `get_purchase_doc`. Two
+    different numbers in one reference are `reference_ambiguous`: none is picked. A
+    reference with no purchase document number is kept as its first word with a digit
+    (`number_pattern`), else as printed. Only `reference_raw` is read: numbers inside notes
+    or line descriptions (e.g. "per quote Q-88310") are not references.
+
+73. **Vendor matching.** Names are compared after `normalize_name` (case, punctuation,
+    `&` = `and`) with `matching.legal_suffixes` dropped from the end. Fuzzy is rapidfuzz
+    `token_sort_ratio`, threshold 90, margin 5 over the next vendor. Inactive vendors are
+    scored too, so a name closest to an inactive record is reported (`vendor_inactive`, with
+    the vendor master note, e.g. "Merged into V1002") rather than silently matched to the
+    next active vendor. An active vendor with exactly the same normalized name as an inactive
+    record is used, and the note names the inactive one.
+    With a purchase document, its vendor ID is used. The printed name confirms it when it is
+    equal, or scores at least the threshold and no other active vendor clearly matches.
+    V1092's old name "Ridgeway Equipment Rentals" on a V1002 PO is therefore confirmed. A
+    name that clearly matches another active vendor is `vendor_mismatch`, and one that
+    matches nothing well (or no name read) is `vendor_unconfirmed`. In both cases `vendor_id`
+    stays the PO's, since the document is held anyway.
+
+74. **A category that is None always comes with an issue saying why.** Either
+    `project_unconfirmed` (no usable purchase document and the vendor is not corporate or not
+    identified) or `project_system_conflict`. On a conflict the project ID is kept and
+    category, system, entity and department are None (ASSUMPTIONS #5, #36). So 0004
+    (unknown vendor, no reference) also gets `project_unconfirmed`. The ship-to and bill-to
+    text are never used for the project.
+
+75. **Bill-to.** The bill-to name is tried first, then its c/o name. The text is also split
+    at `matching.care_of_markers` in case the whole line was read as the name. Each is
+    compared with the Entities tab legal names using the vendor-name normalizing (legal
+    suffixes ignored), so "Hillpointe, LLC" is HLLC and "Hillpointe Development" is no
+    entity. `bill_to_corrected_from` is set whenever a valid bill-to differs from the posting
+    entity, whatever the category. Policy §2 ties the correction to a PO or subcontract
+    identifying the project, and Task 7 can apply that condition. No bill-to name read is
+    `bill_to_missing` with `bill_to_valid` None.
+
+76. **Invoice line to PO line.** A document with one line takes every invoice line (credit
+    lines included). A service agreement without fee components maps the whole invoice to
+    the agreement (`purchase_doc_line_no` None). With several lines, each content word of the
+    invoice line weighs (n - lines that have it) / (n - 1): a word on every PO line
+    ("delivery", "pickup") counts 0 and cannot decide. Words on no PO line (dates, unit
+    numbers, "October") carry no evidence and are left out, so "Telehandler fuel surcharge"
+    still goes to the telehandler line, as §4 asks ("surcharges follow the line they relate
+    to"). Words with digits, stopwords and 1-letter words are ignored. Two words count as the
+    same at rapidfuzz ratio 85 ("lift" / "lifts"). A line maps when its score is at least 60
+    and 30 ahead of the next line. Otherwise it is `line_unmapped` and its `LineMatch` has no
+    PO line and the reason. A bare "Delivery and pickup" or "Freight" is therefore never
+    guessed.
+
+77. **Change orders.** Only pay application lines are checked. The change order is read from
+    `change_order_ref`, else from the description, with `matching.change_order_pattern`, and
+    compared by number with the log's CO IDs ("Change Order 2" = CO2). A linked CO is
+    recorded whatever its status. Whether it is executed is Task 7's check (UNAPPCO). A CO
+    number that is not in the log is `change_order_not_in_log`.
+
+78. **Likely purchase document.** Suggested only when there is no usable purchase document,
+    the category is unknown and the vendor is identified (a corporate document needs none).
+    Every active purchase document of that vendor is scored. Unit rate (3): an invoice line
+    rate equals a PO line's parsed unit rate, with the same unit when both print one. Project
+    text (2): the ship-to or bill-to address names the PO's project name or ID. Cost code
+    fit (1): an invoice line fits the PO line description or its cost code description
+    (token_set_ratio 90 or more). The best is suggested only with a score of 2 or more and 2
+    ahead of the next. So a description fit alone is not enough, and a tie gives nothing.
+    0012 gets PO241088-022 (4 against 1). The suggestion never sets the project, lines or
+    coding (§6).
