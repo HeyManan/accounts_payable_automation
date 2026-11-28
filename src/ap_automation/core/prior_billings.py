@@ -1,4 +1,4 @@
-"""Amounts already billed against purchase documents (Task 7; Task 8 supplies the full one).
+"""Amounts already billed against purchase documents (Task 7; the full source is Task 8's).
 
 The rules read earlier bills through the `PriorBillings` protocol:
 
@@ -8,9 +8,10 @@ The rules read earlier bills through the `PriorBillings` protocol:
     bills_for(vendor_id, doc_no)    one vendor's bills (against doc_no, or all of them when
                                     doc_no is None), e.g. pay application history (Policy §5)
 
-Task 8 and the pipeline provide the real source: the bill history, the ledger of earlier
-runs and the bills entered earlier in the same run. `HistoryBillings` here is the simple
-version: the bill history plus an in-memory list of bills, used by the tests.
+The pipeline uses `core/dedupe.py PriorDocuments`: the bill history, the ledger of earlier
+runs and the documents entered earlier in the same run, with merged vendors mapped and each
+bill counted once. `HistoryBillings` here is the simple version: the bill history plus an
+in-memory list of bills, used by the Task 7 tests.
 """
 
 from __future__ import annotations
@@ -31,8 +32,12 @@ BillSource = Literal["history", "ledger", "run"]
 
 
 class PriorBill(DataModel):
-    """One bill already entered, as the rules need it. `amount` is the net bill total
-    (after retainage; a credit is negative)."""
+    """One bill already entered, as the rules need it. `amount` is the net amount billed
+    against `doc_no` (after retainage; a credit is negative).
+
+    Task 8 added the optional provenance and pay application fields: `gross_amount` and
+    `retainage` (negative) for bills that have them, the history `record_id`
+    (e.g. AP-260917), and the `run_id` / `supdoc_id` of a bill entered by this tool."""
 
     source: BillSource
     vendor_id: str
@@ -40,7 +45,12 @@ class PriorBill(DataModel):
     doc_no: str | None = None  # the PO / subcontract / agreement it billed against
     bill_date: date | None = None
     amount: Money
+    gross_amount: Money | None = None
+    retainage: Money | None = None
     source_file: str | None = None  # the invoice PDF, for bills entered by this tool
+    record_id: str | None = None
+    run_id: str | None = None
+    supdoc_id: str | None = None
 
 
 class PriorBillings(Protocol):
@@ -55,6 +65,7 @@ def from_history(bill: HistoryBill) -> PriorBill:
     return PriorBill(
         source="history", vendor_id=bill.vendor_id, bill_no=bill.bill_no,
         doc_no=bill.reference, bill_date=bill.bill_date, amount=bill.bill_total,
+        gross_amount=bill.gross_amount, retainage=bill.retainage, record_id=bill.record_id,
     )
 
 

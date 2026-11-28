@@ -9,13 +9,14 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 7**: configuration, shared data models, the reference data loader, the
-> PO / contract index, LLM invoice extraction, matching and the rule checks. `ap-run` loads
-> and validates the configuration and prints `config OK`. `ap-extract` extracts one inbox
-> folder with the LLM. The loader (`core/reference.py`), the PO index (`core/po_index.py`),
-> extraction (`core/extract.py`), matching (`core/match.py`) and the rule checks
-> (`core/rules.py`) are library steps; `ap-run` does not call them yet (the pipeline,
-> Task 11, will).
+> Status: **Task 8**: configuration, shared data models, the reference data loader, the
+> PO / contract index, LLM invoice extraction, matching, the rule checks, the duplicate
+> check and the ledger. `ap-run` loads and validates the configuration and prints
+> `config OK`. `ap-extract` extracts one inbox folder with the LLM. The loader
+> (`core/reference.py`), the PO index (`core/po_index.py`), extraction (`core/extract.py`),
+> matching (`core/match.py`), the rule checks (`core/rules.py`), duplicates
+> (`core/dedupe.py`) and the ledger (`core/ledger.py`) are library steps; `ap-run` does not
+> call them yet (the pipeline, Task 11, will).
 
 ## Setup
 
@@ -80,8 +81,10 @@ src/ap_automation/
     po_index.py        PO / subcontract / service agreement PDFs -> PO index (Task 4)
     extract.py         invoice PDF -> ExtractedInvoice with the LLM, checks, cache (Task 5)
     match.py           ExtractedInvoice -> MatchResult: vendor, PO, project, entity, lines (Task 6)
-    prior_billings.py  amounts already billed per PO / vendor (history + bills entered since)
+    prior_billings.py  the PriorBillings interface and the history-only version (Task 7)
     rules.py           every policy check -> CheckResults, and their summary (Task 7)
+    dedupe.py          duplicate check + PriorDocuments: history, ledger, this run (Task 8)
+    ledger.py          the ledger file: load, atomic append, reset with backup, records (Task 8)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -113,7 +116,7 @@ calls, no rules.
 | `BillLine` | One Sage Intacct import row (template columns in snake_case, same order) | Task 9 coding |
 | `EntrataRow` | One Entrata handoff row | Task 9 coding |
 | `Decision` | ENTERED or HELD for one document, with checks, routes, approvers and rows | Task 11 pipeline |
-| `LedgerRecord`, `Ledger` | The persistent record of processed documents | Task 8 dedupe / ledger |
+| `LedgerRecord` (+ `LedgerBilling`), `Ledger` | The persistent record of processed documents, and what each billed against | Task 8 ledger (appended by Task 11) |
 
 Conventions:
 
@@ -444,8 +447,9 @@ agreement is OTHER to the AP Manager. A new vendor with no PO (0004) is NEWVEND 
 `core/prior_billings.py`: `billed_against(doc_no)`, `bills_against(doc_no)` and
 `bills_for(vendor_id, doc_no=None)`. `HistoryBillings.from_reference(ref)` is the bill
 history; `.plus(from_invoice(invoice, match))` adds a bill entered earlier in the run
-(0001 after the 0011 credit: over the PO by $1,392.07 instead of $3,552.07). Task 8 adds
-the ledger behind the same interface.
+(0001 after the 0011 credit: over the PO by $1,392.07 instead of $3,552.07). The pipeline
+uses Task 8's `PriorDocuments` instead, which adds the ledger behind the same interface
+(see [Duplicates and the ledger](#duplicates-and-the-ledger)).
 
 **Summary.** `summarize(checks, config.rules)` returns a `CheckSummary`: `held`, the
 exception keys, codes and routes in `rules.yaml route_priority` order, the primary route,
@@ -461,11 +465,99 @@ OTHER, 0006 BANKCHG, 0009 UNAPPCO + LIEN, 0012 NOPO, 0013 LIEN + COI, 0014 INFO 
 other 13 pass every check here. Duplicates, resends and revisions among them are Task 8's
 check.
 
+## Duplicates and the ledger
+
+The tool remembers every document it has processed, so a bill is never entered twice
+(Policy §10), even across runs, and the OVERPO and pay application checks see every bill
+already entered.
+
+**The ledger.** `outputs.state_dir / outputs.ledger_file` (`state/ledger.json`,
+git-ignored): one `LedgerRecord` per processed document, oldest first. A record holds the
+vendor ID and printed name, the invoice number as printed and its key, doc type, bill
+total, status `ENTERED` or `HELD` with the exception keys and codes, run ID, supdoc ID,
+source file and SHA-256, `recorded_at`, and what it billed: the purchase document(s) with
+the net amount per document, and for a pay application the gross work this period and the
+retainage withheld (gross + retainage = bill total).
+
+- **Append-only.** Records are never edited or removed. A status change is a new record. A
+  key counts as entered when any of its records is `ENTERED`, so a later `HELD` record
+  (e.g. the DUP hold of a resend) never undoes an entry.
+- **Atomic.** `append_records(path, records)` writes a temp file in the same folder, then
+  renames it over the ledger. A crash leaves the old ledger or the new one.
+- **Missing** means empty (first run). **Unreadable** stops the run: it is never replaced
+  silently.
+- **Who writes it.** The pipeline (Task 11), after the run's outputs are saved, with
+  `make_record(...)` for every document. Task 8 provides the functions only.
+
+**Reset.** `reset_ledger(path, outputs)` renames the ledger to
+`outputs.ledger_backup_name` in the same folder (`ledger.<UTC timestamp>.bak.json`) and
+never deletes or overwrites a backup. The next run then starts from the bill history
+only. Run it from the project root:
+
+```bash
+python -c "from ap_automation.config import load_config; \
+from ap_automation.core.ledger import reset_ledger; \
+c = load_config('config/settings.yaml', 'config/rules.yaml'); \
+print(reset_ledger(c.settings.ledger_path, c.settings.outputs))"
+```
+
+To undo a reset, rename the backup back to `ledger.json`.
+
+**The invoice number key.** Upper case, separators removed and generic prefixes dropped
+from the start (`rules.yaml duplicates.invoice_number`): `INV-20417`, `inv 20417` and
+`20417` are all `20417`; `PBS-604418` is `PBS604418`. A prefix is dropped only when a
+separator or a digit follows it (`NOVA-12` keeps its `NO`). The **numeric core** (digits
+only, leading zeros dropped: `CSS-088502` → `88502`) is a secondary check. Keys are
+recomputed from the printed number with the current rules on every run, so changing the
+prefixes also applies to old records.
+
+**Merged vendors.** `rules.yaml vendors.merged_into` maps a retired vendor ID to the one it
+was merged into (`V1092: V1002`, from the vendor master note). Bills under the old ID count
+as the surviving vendor's. Each retired ID must be on the Vendors tab and not Active, each
+surviving ID Active, or the run stops.
+
+**The check.** `check_duplicate(extraction, match, prior, config, logger)` returns one
+`CheckResult` (check `duplicate`) and writes one execution-log event (`step: dedupe`) with
+the result, the key, the numeric core and the vendor. `prior` is a `PriorDocuments`: the
+bill history, every ledger record, and the documents decided earlier in this run
+(`prior.plus_run(record)` after each one).
+
+| Earlier document, same vendor (after merges) | Result |
+|---|---|
+| entered, same invoice number key | HOLD `duplicate` (DUP, AP Manager): "already entered as AP-260917 in Sage Intacct" / "already entered in run R1 from APINBOX_0010" |
+| entered, same file (SHA-256), any vendor or number | DUP |
+| entered, same numeric core, other key, same amount | DUP |
+| entered, same numeric core, other key, other amount | HOLD `other` "possible duplicate of X", confidence medium |
+| a revised invoice whose original (`replaces_invoice_no`, else its own number) is entered | DUP "revision of an invoice already entered as X; AP Manager to decide whether an adjustment is needed", with both amounts when they differ |
+| a revision whose original was only held, or never seen | not a duplicate: every other check runs |
+| only held before | not a duplicate: every check runs again, INFO "previously held in run R1 for NOPO" |
+| another vendor with the same number (Live Oak / Copperline 55388) | not a duplicate |
+| the same amount with another number (monthly services) | not a duplicate |
+
+A revision is recognised by the `revised` flag or `replaces_invoice_no`, never by the
+stamps (REVISED is in the title; REPRINT and PAST DUE are stamps, and a reprint is a
+duplicate like any resend). Credits and bills are not compared by numeric core.
+
+**Prior billings.** `PriorDocuments` is also the real `PriorBillings` for the Task 7
+checks (`billed_against`, `bills_against`, `bills_for`): entered bills only, from the
+history, the ledger and this run, credits included, each bill counted once (the first of
+history, ledger, run for a vendor and key). Pay application history compares previous
+certificates with bill totals. Pass `prior.for_document(invoice, match)` to `run_checks`:
+it leaves out the document's own earlier entry, so a resent bill is held as DUP only, not
+also OVERPO against itself.
+
+On the fixtures: run 1 (Batch 01, empty ledger) holds 0007 (AP-260922) and 0015
+(`INV-20417` = history `20417`, AP-260917) as DUP; 0014, 0005 and 0008 are not duplicates.
+Rerunning Batch 01 after its entries are in the ledger holds every entered document as DUP
+from the ledger, and the held ones get their Task 7 holds again plus the "previously held"
+note. Batch 02: 0017, 0019 and 0020 are DUP of 0010, 0003 and 0005; 0016 is new; the
+REVISED 0018 HPA-31877 is not a duplicate because the original (0012) was only held.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths, workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
+| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -513,6 +605,9 @@ Examples:
 | Stop holding for phone differences | remove `phone` from `bank_change.compare` |
 | Treat another address abbreviation as equal | add it to `payment_details.address_abbreviations` in `settings.yaml` |
 | Hold bills whose vendor has no W9 on file | `vendors.coding_fields: [terms, w9_on_file]` |
+| Treat another word as a generic invoice number prefix | add it to `duplicates.invoice_number.generic_prefixes` |
+| Treat another character as an invoice number separator | add it to `duplicates.invoice_number.separators` |
+| Record another vendor merge | `vendors.merged_into: {<retired ID>: <surviving ID>}` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

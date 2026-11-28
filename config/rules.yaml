@@ -136,6 +136,12 @@ vendors:
   # Vendor master fields (Vendor model names) coding needs on every bill. Blank or unreadable
   # -> hold OTHER naming the field (Policy §7: terms come from the vendor master).
   coding_fields: [terms]
+  # Retired vendor ID -> the vendor it was merged into (Vendors tab note "Merged into V1002").
+  # Bills keyed under the retired ID count as the surviving vendor's for duplicates and
+  # prior billings (Policy §10). Each retired ID must be on the Vendors tab and not Active;
+  # each surviving ID must be Active.
+  merged_into:
+    V1092: V1002
 periods:
   open_status: Open                           # Policy §7 Periods tab status of an open period
   future_status: Future                       # Periods tab status of a period not yet open
@@ -233,3 +239,15 @@ coi:                                          # Policy §5 COI expiration on or 
   # all: every bill and pay application of a vendor whose COI is not N/A (default).
   # pay_applications: subcontractor pay applications only (the §5 heading). ASSUMPTIONS #84.
   applies_to: all
+
+# ---------------------------------------------------------------------------
+# Duplicate detection: Policy §10, §11 (Task 8)
+# ---------------------------------------------------------------------------
+duplicates:
+  # The invoice number key: upper case, separators removed, generic prefixes dropped from
+  # the start ("INV-20417" = "inv 20417" = "20417"; "PBS-604418" -> "PBS604418").
+  # A prefix is dropped only when a separator or a digit follows it ("NOVA-12" keeps NO).
+  # Same vendor + same key = duplicate.
+  invoice_number:
+    separators: [" ", "-", "_", "/", ".", "#"]   # " " also covers tabs and line breaks
+    generic_prefixes: [INVOICE, INV, "NO"]       # quote NO: YAML reads a bare NO as false

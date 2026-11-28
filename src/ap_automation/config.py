@@ -520,10 +520,31 @@ class PaymentDetailSettings(_StrictModel):
         return self
 
 
+def _backup_name(value: str) -> str:
+    """A file name format with {stem}, {suffix} and {timestamp} (the ledger backup)."""
+    try:
+        sample = value.format(stem="s", suffix="x", timestamp="t")
+    except (KeyError, IndexError, ValueError) as exc:
+        raise ValueError(f"use only {{stem}}, {{suffix}} and {{timestamp}}: {exc}") from exc
+    if "{timestamp}" not in value:
+        raise ValueError("must contain {timestamp}, so each backup gets its own name")
+    if any(sep in sample for sep in ("/", "\\")):
+        raise ValueError("must be a file name, not a path")
+    return value
+
+
+def _timestamp_format(value: str) -> str:
+    if "%" not in value:
+        raise ValueError("must be a strftime format such as %Y%m%dT%H%M%S%fZ")
+    return value
+
+
 class Outputs(_StrictModel):
     runs_dir: ProjectPath
     state_dir: ProjectPath
     ledger_file: str
+    ledger_backup_name: Annotated[str, AfterValidator(_backup_name)]
+    ledger_backup_timestamp: Annotated[str, AfterValidator(_timestamp_format)]
     reference_dir: ProjectPath
     po_index_file: str
     cache_dir: ProjectPath
@@ -716,10 +737,26 @@ class ExceptionCodes(_StrictModel):
         return self
 
 
+def _merge_map(value: dict[str, str]) -> dict[str, str]:
+    """Retired vendor ID -> surviving vendor ID: no self-merge, no cycles."""
+    for retired in value:
+        seen = [retired]
+        current = retired
+        while current in value:
+            current = value[current]
+            if current in seen:
+                raise ValueError(f"merge cycle: {' -> '.join([*seen, current])}")
+            seen.append(current)
+    return value
+
+
 class VendorRules(_StrictModel):
     active_status: str  # Vendors tab Status of a usable vendor (Policy §8)
     # Vendor fields coding needs on every bill (e.g. terms); blank -> hold (Task 7).
     coding_fields: Annotated[list[str], AfterValidator(_vendor_field_names)]
+    # Retired vendor ID -> the vendor it was merged into (Task 8 duplicates, prior billings).
+    # Checked against the vendor master when the duplicate sources are built.
+    merged_into: Annotated[dict[str, str], AfterValidator(_merge_map)]
 
 
 class PeriodRules(_StrictModel):
@@ -806,6 +843,28 @@ class CoiRules(_StrictModel):
     applies_to: AppliesTo
 
 
+class InvoiceNumberRules(_StrictModel):
+    """How an invoice number becomes its duplicate key (Task 8, Policy §10)."""
+
+    # Not stripped: " " is a separator. Each separator is one character.
+    model_config = ConfigDict(**{**_StrictModel.model_config, "str_strip_whitespace": False})
+
+    separators: list[Annotated[str, Field(min_length=1, max_length=1)]] = Field(min_length=1)
+    generic_prefixes: list[Annotated[str, AfterValidator(str.strip), Field(min_length=1)]]
+
+    @model_validator(mode="after")
+    def _prefixes_have_no_separators(self) -> InvoiceNumberRules:
+        seps = set(self.separators)
+        bad = [p for p in self.generic_prefixes if any(c in seps or c.isspace() for c in p)]
+        if bad:
+            raise ValueError(f"generic_prefixes must not contain separators: {bad}")
+        return self
+
+
+class DuplicateRules(_StrictModel):
+    invoice_number: InvoiceNumberRules
+
+
 # Names of the decimal module's rounding modes (decimal.ROUND_HALF_UP == "ROUND_HALF_UP").
 RoundingMode = Literal[
     "ROUND_HALF_UP",
@@ -846,6 +905,7 @@ class Rules(_StrictModel):
     bank_change: BankChangeRules
     lien_waiver: LienWaiverRules
     coi: CoiRules
+    duplicates: DuplicateRules
 
 
 # ---------------------------------------------------------------------------

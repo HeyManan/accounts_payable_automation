@@ -16,6 +16,7 @@ from ap_automation.models.types import (
     Confidence,
     DataModel,
     DecisionStatus,
+    DocType,
     MatchIssueKind,
     Money,
     Number,
@@ -275,14 +276,29 @@ class Decision(DataModel):
         return self
 
 
+class LedgerBilling(DataModel):
+    """One purchase document a ledger record billed against, with the net amount billed
+    (after retainage; negative for a credit). Task 8."""
+
+    doc_no: str
+    amount: Money
+
+
 class LedgerRecord(DataModel):
     """One processed document in the persistent ledger (the record of what was entered).
 
-    Filled by Task 8 (dedupe / ledger) after each decision. Read by Task 8 on every later run.
+    Built by `core/ledger.py make_record` and appended by the pipeline (Task 11) after the
+    run's outputs are saved. Read by Task 8 (duplicates, prior billings) on every later run.
+    Append-only: a status change is a new record, never an edit.
 
     `invoice_key` is the normalized invoice number used for duplicate checks; `invoice_no_raw`
     is as printed. HELD records are kept so a resubmitted document can be recognized and
     checked again (Policy §11). ENTERED records carry no exception keys.
+
+    Added in Task 8 (all optional): `doc_type`; `hold_codes` (the exception codes as they
+    were when held); `billed_against` (purchase documents with the net amount per document);
+    for pay applications `gross_amount` (work this period, before retainage) and `retainage`
+    (withheld, negative), so gross + retainage = amount (the bill total).
     """
 
     vendor_id: str | None = None
@@ -290,9 +306,14 @@ class LedgerRecord(DataModel):
     invoice_key: str | None = None
     invoice_no_raw: str | None = None
     invoice_date: date | None = None
-    amount: Money | None = None
+    doc_type: DocType | None = None
+    amount: Money | None = None  # the bill total (net of retainage; negative for a credit)
+    gross_amount: Money | None = None
+    retainage: Money | None = None
+    billed_against: list[LedgerBilling] = Field(default_factory=list)
     status: DecisionStatus
     exception_keys: list[str] = Field(default_factory=list)
+    hold_codes: list[str] = Field(default_factory=list)
     run_id: str
     supdoc_id: str
     source_file: str
@@ -304,10 +325,15 @@ class LedgerRecord(DataModel):
         if self.status == "HELD" and not self.exception_keys:
             raise ValueError("a HELD record needs its exception keys")
         if self.status == "ENTERED":
-            if self.exception_keys:
-                raise ValueError("an ENTERED record has no exception keys")
+            if self.exception_keys or self.hold_codes:
+                raise ValueError("an ENTERED record has no exception keys or hold codes")
             if self.vendor_id is None or self.invoice_key is None or self.amount is None:
                 raise ValueError("an ENTERED record needs vendor_id, invoice_key and amount")
+            if self.billed_against and sum(b.amount for b in self.billed_against) != self.amount:
+                raise ValueError("an ENTERED record's billed_against amounts must add up to amount")
+            if (self.gross_amount is not None and self.retainage is not None
+                    and self.gross_amount + self.retainage != self.amount):
+                raise ValueError("an ENTERED record needs gross_amount + retainage = amount")
         return self
 
 
