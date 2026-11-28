@@ -16,16 +16,24 @@ categories:
     system: Sage Intacct
     entity: HPC                               # "HPC ... regardless of who the invoice is addressed to"
     department: OPS                           # "OPS (Operations)"
+    requires_purchase_doc: true               # Policy §6 "must reference a PO or subcontract"
+    vendor_fields: null                       # identified by project status, not by vendor
   stabilized:                                 # Policy §2 "Stabilized community"
     project_status: Stabilized Operations
     system: Entrata
     entity: null                              # owner entity on the Projects tab (read from workbook)
     department: null                          # "Not used in Entrata"
+    requires_purchase_doc: true               # Policy §6 must match the service agreement fee (ASSUMPTIONS #70)
+    vendor_fields: null
   corporate:                                  # Policy §2 "Corporate": no project
     project_status: null                      # identified by having no project
     system: Sage Intacct
     entity: HCM                               # or split per Allocation_Table for shared software
     department: null                          # requesting dept, or vendor Owner Dept (from workbook)
+    requires_purchase_doc: false              # Policy §2 "No project; general or administrative"
+    # Vendors tab fields (Vendor model names) that mark a corporate vendor: all must be
+    # filled (LedgerLoop V1008: Owner Dept IT, Default GL 66025). ASSUMPTIONS #71.
+    vendor_fields: [owner_dept, default_gl]
 
 # ---------------------------------------------------------------------------
 # GL rules
