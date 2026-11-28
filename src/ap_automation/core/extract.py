@@ -74,7 +74,12 @@ IssueKind = Literal[
     "pay_app",         # pay application lines do not add up
     "lien_waiver",     # attached waiver amount differs from the payment due
     "grounding",       # an extracted value does not appear in the PDF text
+    "offline",         # offline run (Task 11) and no cached result: the model was not asked
 ]
+
+# The issue an offline run gives a document with no cached result (Task 11, ap-run --offline).
+OFFLINE_MESSAGE = ("not extracted: offline run, and there is no cached extraction of this "
+                   "file for the current model, prompt, input mode and schema")
 
 
 class ExtractionError(Exception):
@@ -722,11 +727,14 @@ def extract_invoice(
     prompt: Prompt | None = None,
     cache_dir: Path | None = None,
     timer: Callable[[], float] = time.monotonic,
+    offline: bool = False,
 ) -> ExtractionResult:
     """Extract one PDF. Never raises for a bad document: problems become issues.
 
     `client` is anything with `beta.messages.create(**request)` returning an Anthropic
-    Message (tests pass a fake). `prompt` and `cache_dir` default to settings.
+    Message (tests pass a fake). `prompt` and `cache_dir` default to settings. With
+    `offline`, only the cache is used: a document with no cached result gets an `offline`
+    issue (no invoice) and the client is never called, so it may be None.
     """
     start = timer()
     llm = config.settings.llm
@@ -764,6 +772,10 @@ def extract_invoice(
         invoice = cached.invoice.model_copy(update={"source_file": path.name})
         return finish(invoice=invoice, attempts=0, cache_hit=True,
                       served_model=cached.served_model, issues=check_invoice(invoice, text))
+
+    if offline:
+        return finish(invoice=None, attempts=0, cache_hit=False,
+                      issues=[_issue("offline", OFFLINE_MESSAGE)])
 
     if llm.input_mode == "text" and not any(p.body.strip() for p in pages):
         return finish(invoice=None, attempts=0, cache_hit=False, issues=[
