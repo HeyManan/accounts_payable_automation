@@ -638,9 +638,28 @@ def test_credit_original_not_found_is_info(run) -> None:
     c = r.check(rl.CREDIT_ORIGINAL)
     assert (c.severity, c.exception_key) == ("INFO", None) and "original invoice not found" in c.reason
     assert not r.summary.held and r.summary.info == [c.reason]
-    assert run(edit(inv("0011"), original_invoice_ref=None)).check(rl.CREDIT_ORIGINAL).severity == "INFO"
+    assert r.check(rl.CREDIT_ORIGINAL_NUMBER).passed  # a number is printed: not held
     # The number is compared ignoring punctuation and case.
     assert run(edit(inv("0011"), original_invoice_ref="pbs 603977")).check(rl.CREDIT_ORIGINAL).passed
+
+
+def test_credit_without_original_invoice_number_holds(run) -> None:
+    r = run(edit(inv("0011"), original_invoice_ref=None))
+    c = r.hold_for("other")
+    assert c.check == rl.CREDIT_ORIGINAL_NUMBER
+    assert c.reason == "credit memo does not name the original invoice (§9)"
+    assert r.summary.held and r.summary.codes == ["OTHER"]
+    # Reported once: the lookup check does not add an INFO for the same gap.
+    lookup = r.check(rl.CREDIT_ORIGINAL)
+    assert lookup.passed and lookup.reason.startswith("not checked")
+    assert r.summary.info == []
+
+
+def test_credit_original_number_only_applies_to_credits(run) -> None:
+    c = run("0005").check(rl.CREDIT_ORIGINAL_NUMBER)
+    assert c.passed and c.reason.startswith("not applicable")
+    c = run("0011").check(rl.CREDIT_ORIGINAL_NUMBER)
+    assert c.passed and "PBS-603977" in c.reason
 
 
 def test_credit_original_entered_earlier_in_the_run(run, history) -> None:

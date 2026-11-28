@@ -9,14 +9,15 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 8**: configuration, shared data models, the reference data loader, the
+> Status: **Task 9**: configuration, shared data models, the reference data loader, the
 > PO / contract index, LLM invoice extraction, matching, the rule checks, the duplicate
-> check and the ledger. `ap-run` loads and validates the configuration and prints
-> `config OK`. `ap-extract` extracts one inbox folder with the LLM. The loader
+> check, the ledger, coding and approvals. `ap-run` loads and validates the configuration
+> and prints `config OK`. `ap-extract` extracts one inbox folder with the LLM. The loader
 > (`core/reference.py`), the PO index (`core/po_index.py`), extraction (`core/extract.py`),
 > matching (`core/match.py`), the rule checks (`core/rules.py`), duplicates
-> (`core/dedupe.py`) and the ledger (`core/ledger.py`) are library steps; `ap-run` does not
-> call them yet (the pipeline, Task 11, will).
+> (`core/dedupe.py`), the ledger (`core/ledger.py`), coding (`core/coding.py`) and
+> approvals (`core/approvals.py`) are library steps; `ap-run` does not call them yet (the
+> pipeline, Task 11, will).
 
 ## Setup
 
@@ -85,6 +86,8 @@ src/ap_automation/
     rules.py           every policy check -> CheckResults, and their summary (Task 7)
     dedupe.py          duplicate check + PriorDocuments: history, ledger, this run (Task 8)
     ledger.py          the ledger file: load, atomic append, reset with backup, records (Task 8)
+    coding.py          a document that passed every check -> Intacct bill lines or Entrata rows (Task 9)
+    approvals.py       required approvers per the approval matrix (Task 9)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -433,7 +436,8 @@ and posting dates Task 9, the decision Task 11.
 | `service_fee` | §6 | OTHER: total ≠ monthly fee, or a fee component billed wrong | `rules.yaml po_matching.service_agreement_fee_tolerance` |
 | `bill_date_period` | §7 | OTHER: Future period (per `future_dated_action`), or no period on the Periods tab | `rules.yaml periods` |
 | `vendor_coding_data` | §7 | OTHER: a vendor field coding needs is blank (terms) | `rules.yaml vendors.coding_fields` |
-| `credit_original` | §9 | INFO "original invoice not found" | |
+| `credit_original_number` | §9 | OTHER: a credit memo that does not name the original invoice | |
+| `credit_original` | §9 | INFO "original invoice not found" (a printed number not in the history; still entered) | |
 
 **Matching issues.** `match_issue_exceptions.default` maps every Task 6 issue kind to an
 exception key. `by_category` overrides it for the known category, or the *likely* one when
@@ -553,12 +557,82 @@ from the ledger, and the held ones get their Task 7 holds again plus the "previo
 note. Batch 02: 0017, 0019 and 0020 are DUP of 0010, 0003 and 0005; 0016 is new; the
 REVISED 0018 HPA-31877 is not a duplicate because the original (0012) was only held.
 
+## Coding and approvals
+
+`ap_automation.core.coding.code_document(invoice, match, reference, po_index, config,
+logger=None)` turns a document that passed every check into a `CodingResult`:
+`bill_lines` (Sage Intacct, construction and corporate) or `entrata_rows` (stabilized),
+the `approvers`, the `total` owed (negative for a credit), category and system. No LLM.
+**Coding never decides holds.** If a document cannot be coded safely it raises
+`CodingError` with a plain-English reason (an unmapped line, totals that do not tie, no
+Entrata GL keyword match, unknown vendor terms, a missing approver, a line that fails
+validation) and the pipeline (Task 11) holds it as OTHER.
+
+**Header fields** (Policy §7, §9, Field_Guide). BILL_NO is the invoice or credit memo
+number as printed; DOC_TYPE is `coding.doc_types.bill`, or `adjustment` for a credit memo.
+GL_POSTING_DATE is the bill date when its period is Open, otherwise the first day of the
+open period (a Future period only with `periods.future_dated_action: post_to_open`).
+TERM_NAME comes from the vendor master, never the invoice; DUE_DATE is the bill date plus
+the term's days (`coding.term_days`), and an adjustment is due on its bill date.
+REFERENCE_NO is the purchase document number, or the corporate reference (OF-2024-0332).
+SUPDOC_ID is the file name without its extension. Dates stay `date` objects;
+`format_date` writes them as `coding.date_format` (MM/DD/YYYY).
+
+| Document | Lines |
+|---|---|
+| construction invoice or credit (§3 §4 §9) | one line per PO line the invoice maps to; invoice lines on the same PO line are summed. ACCT_NO = the cost type's COGS account (Cost_Types tab); LOCATION / DEPARTMENT = `categories.construction` (HPC / OPS); PROJECT_ID, TASK_ID, COST_TYPE_ID from the PO line. A single tax total is split by taxable amount, rounded, the difference on the largest line. Credits are negative, coded like the bill |
+| pay application (§5) | gross work this period to the COGS account, and retainage withheld as a negative line to `gl.retainage_account` (20500) with the same project, cost code and cost type. Retainage % × gross, rounded, must equal the printed retainage this period, and gross − retainage the current payment due and the bill total |
+| corporate shared software (§2) | vendors whose Vendor Type is in `coding.shared_software_vendor_types`: the subscription split per the Allocation_Table on the vendor's Default GL, the rounding difference on `rounding.allocation_difference_to_entity`; lines naming a `coding.one_time_service_keywords` word 100% to `gl.one_time_services_entity` on `gl.one_time_services_account` |
+| other corporate (§2 §3) | one line per invoice line, `categories.corporate.entity`, the vendor's Default GL. DEPARTMENT is the vendor's Owner Dept; PROJECT / TASK / COST_TYPE blank |
+| stabilized (§2 §3) | Entrata rows: one per fee component the invoice bills (SA-PGSIM: grounds 6200-0055, pest 6200-0075), else one row (SA-PGATH pool → 6200-0085). The GL is the one entry of `coding.entrata_gl_keywords` whose words appear in the component or agreement scope. Post Month is the first day of the posting period (same rule as Intacct) |
+
+**Text.** DESCRIPTION, LINE_MEMO and the Entrata description come from templates in
+`settings.yaml coding.descriptions` (per category and document kind) and
+`coding.line_memos` (per kind of line), e.g. `"{vendor_short} Pay App {application_no}
+{project_name}"` gives "Gulfline Concrete Pay App 3 Pointe Grand Columbia". A credit memo's
+description names the original invoice (`{original_invoice}`). Text over
+`coding.max_text_length` (80) is shortened at a word boundary in `{item}`, then
+`{project_name}`, then `{vendor_short}`; numbers and identifiers are never cut, and if it
+still does not fit coding raises. A placeholder with no value raises too. (A credit that
+prints no original invoice is held earlier by the rules check `credit_original_number`;
+coding raises for it only as a safety net.)
+
+**Validation before returning.** Lines add up to the amount owed or credited; ACCT_NO is
+on GL_Intacct and never forbidden (`gl.forbidden_accounts`); TASK_ID has a COST_TYPE_ID
+allowed for that cost code; job cost lines (retainage included) have project, cost code and
+cost type, corporate lines none; LOCATION and DEPARTMENT exist; bill lines are positive
+(retainage negative), adjustment lines negative; REFERENCE_NO is set for job cost; text fits.
+Entrata rows: GL on GL_Entrata, owner entity on Entities, rows add up to the total.
+
+**Approvals** (`core/approvals.py`, §13, `rules.yaml approvals`).
+`required_approvers(invoice, match, reference, config, basis)` returns the primary approver
+and any additional approver whose threshold the document exceeds (strictly greater):
+
+| Document | Primary | Additional |
+|---|---|---|
+| credit memo (any category) | AP Manager review | none |
+| construction | Projects tab Approver | VP Construction when gross work > 100,000 (pay application: gross before retainage; other bills: total with tax) |
+| stabilized | Projects tab Approver (Community Manager) | Regional Property Manager when the invoice > 5,000 |
+| corporate | `coding.department_head_format` of the vendor's Owner Dept ("Department head, IT") | CFO when the bill > 25,000 |
+
+A missing approver raises `ApprovalError` (coding turns it into `CodingError`): an approver
+is never guessed. On an Entrata row the approvers are joined with `coding.approver_separator`.
+
+**Log.** With a logger, one execution-log event per document (`step: coding`): `OK` with
+the lines or rows, the formatted dates and the approvers, or `ERROR` with the reason.
+
+On the fixtures: 0002 HCM 1,452.90 / HPC 1,271.29 / HPM 908.06 on 66025 and HCM 1,050.00 on
+65010; 0003 51000 148,500.00 and 20500 −14,850.00, approvers Project Manager Pointe Grand
+Columbia and VP Construction; 0010 5,616.00 and 1,452.60 (tax 416.00 / 107.60); 0011 an
+Adjustment of −2,160.00 due on its bill date; 0008 one Entrata row on 6200-0085. 0004 and
+0012 cannot be coded (no vendor, no category); they are held earlier anyway.
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings | `config/settings.yaml` |
-| Business policy values that are not in the master data workbook | `config/rules.yaml` |
+| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings, import file text: DOC_TYPE values, date format, 80-character limit, description and memo templates, approver text (`coding`) | `config/settings.yaml` |
+| Business policy values that are not in the master data workbook, including coding: term days, shared software vendor types, one-time service keywords, the Entrata GL keyword map (`coding`) | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
 
@@ -608,6 +682,12 @@ Examples:
 | Treat another word as a generic invoice number prefix | add it to `duplicates.invoice_number.generic_prefixes` |
 | Treat another character as an invoice number separator | add it to `duplicates.invoice_number.separators` |
 | Record another vendor merge | `vendors.merged_into: {<retired ID>: <surviving ID>}` |
+| A new vendor term (Net 60) | add `Net 60: 60` to `coding.term_days` |
+| Map another service to an Entrata GL | add keywords to (or an entry in) `coding.entrata_gl_keywords`, e.g. `{gl: "6300-0095", keywords: [irrigation]}` |
+| Treat another word as a one-time service | add it to `coding.one_time_service_keywords` |
+| Allocate another vendor type as shared software | add it to `coding.shared_software_vendor_types` |
+| Move the retainage line to another GL | `gl.retainage_account` |
+| Change the description or a line memo | `coding.descriptions.<category>.<kind>` / `coding.line_memos.<kind>` in `settings.yaml` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

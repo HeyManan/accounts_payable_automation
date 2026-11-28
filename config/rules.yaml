@@ -166,6 +166,34 @@ rounding:
   allocation_difference_to_entity: HCM        # Policy §2 allocation rounding difference on the HCM line
 
 # ---------------------------------------------------------------------------
+# Coding: Policy §2, §3, §4, §7 (Task 9). GL accounts, entities and departments of
+# construction lines are in `categories` and `gl` above; cost type GLs, allocation shares,
+# vendor terms and default GLs are read from the master data workbook.
+# ---------------------------------------------------------------------------
+coding:
+  # Vendors tab Terms -> days added to the bill date for DUE_DATE (Policy §7). Compared
+  # ignoring case and extra spaces. A vendor whose terms are not listed is held (OTHER).
+  term_days:
+    Net 15: 15
+    Net 30: 30
+    Net 45: 45
+  # Policy §2 shared corporate software: vendors whose Vendors tab Vendor Type is listed
+  # (LedgerLoop V1008) have the subscription split across entities per the Allocation_Table.
+  shared_software_vendor_types: [Software]
+  # Policy §2: lines of a shared software invoice naming one of these words (whole word,
+  # case ignored) are one-time services: not allocated, 100% to gl.one_time_services_entity
+  # on gl.one_time_services_account.
+  one_time_service_keywords: [implementation, consulting, training]
+  # Policy §3: the Entrata GL that matches the service agreement. The text of the fee
+  # component (or the agreement scope when it lists no components) is searched for each
+  # entry's keywords (whole words or phrases, case ignored). Exactly one GL must match and
+  # it must be on the GL_Entrata tab; otherwise the document is held (OTHER).
+  entrata_gl_keywords:
+    - {gl: "6200-0055", keywords: [grounds, landscaping, lawn]}   # Landscaping Contract
+    - {gl: "6200-0075", keywords: [pest]}                         # Pest Control
+    - {gl: "6200-0085", keywords: [pool]}                         # Pool & Spa Service
+
+# ---------------------------------------------------------------------------
 # Rule checks (Task 7). Values are exception purpose keys (keys of exception_codes).
 # ---------------------------------------------------------------------------
 # Matching (Task 6) reports issues; this maps each issue kind to an exception. `default`

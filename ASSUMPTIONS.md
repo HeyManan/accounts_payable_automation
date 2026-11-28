@@ -721,11 +721,17 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
     or `post_to_open` (pass). A date in no period on the Periods tab, or a date outside an
     open period when there is not exactly one open period, always holds.
 
-92. **A credit's original invoice.** The credit's `original_invoice_ref` is looked up among
-    all of the vendor's earlier bills (history, ledger, run), comparing letters and digits
-    only, case ignored. Not found, or not printed, is INFO "original invoice not found".
-    The credit is still entered, and §13 routes credits to AP Manager review anyway. Task 8's
-    duplicate key may replace this comparison.
+92. **A credit's original invoice: two separate cases (updated in Task 9).**
+    - **No original invoice number printed → HOLD, OTHER.** Check `credit_original_number`:
+      "credit memo does not name the original invoice (§9)". §9 says a credit is coded like
+      the original bill and its description references the original invoice number, so
+      without the number neither can be done. The lookup check below then reports "not
+      checked", so the gap is listed once.
+    - **Original number printed but not found → INFO, entered.** Check `credit_original`
+      looks the printed `original_invoice_ref` up among all of the vendor's earlier bills
+      (history, ledger, run), comparing letters and digits only, case ignored. Not found is
+      INFO "original invoice not found"; the credit is still entered, and §13 routes credits
+      to AP Manager review anyway. Task 8's duplicate key may replace this comparison.
 
 93. **Documents that are not bills get two checks only.** A document of type `other` (e.g.
     a standalone lien waiver) gets the extraction and document type checks, held OTHER
@@ -854,3 +860,115 @@ Interpretation choices made where the policy, brief or data left room. "Policy �
      `duplicate` CheckResult to the Task 7 results before `summarize`. DUP sorts by
      `route_priority` like any other code. Task 7's credit memo lookup (`credit_original`)
      still compares letters and digits; it was not switched to the new key.
+
+## Coding and approvals (Task 9)
+
+111. **One bill line per PO line.** Invoice lines mapped to the same PO line (Task 6) are
+     summed into one bill line, with their tax. Lines are ordered by PO line number. The
+     memo's `{item}` is the invoice line's text when one invoice line maps to the PO line,
+     otherwise the PO line description (0010: "Telehandler, 10,000 lb class, ..." for the
+     rental and its delivery). Delivery, freight and surcharges are invoice lines and follow
+     their PO line through the mapping (§4).
+
+112. **Tax.** A single tax total is split across the bill lines in proportion to their
+     taxable amounts, rounded to the cent, with the rounding difference on the line with the
+     largest taxable amount (by size, so credits work; the first on a tie). A line is
+     taxable when the document marks it taxable; when the document marks no line either way,
+     every line is taxable. The tax is part of the bill line amount ("follows the line") and
+     the memo shows it ("incl. tax $416.00"). Printed tax with no taxable line, or lines +
+     tax not equal to the total, cannot be coded (hold OTHER).
+
+113. **Shared corporate software.** A vendor is shared software when its Vendor Type is in
+     `coding.shared_software_vendor_types` (LedgerLoop: "Software"). On its invoices, a line
+     whose description contains a `coding.one_time_service_keywords` word (whole word, case
+     ignored) is a one-time service: one bill line per such invoice line, 100% to
+     `gl.one_time_services_entity` on `gl.one_time_services_account`. Every other line is
+     the subscription: their total (tax included) is split per the Allocation_Table in its
+     row order, rounded, with the difference on `rounding.allocation_difference_to_entity`.
+     A share that rounds to 0.00 gives no line. The one-time rule applies only to shared
+     software: other corporate bills are one line per invoice line to the corporate entity
+     on the vendor's Default GL (§3 "Vendor Default GL"; picking "the GL_Intacct account that
+     fits" is a judgment the tool does not make). DEPARTMENT is the vendor's Owner Dept on
+     every line (#71: invoices do not name a requesting department).
+
+114. **Posting date by period status.** Open: the bill date. Future: the first day of the
+     open period with `post_to_open`; with `hold` coding raises (Task 7 holds it first). Any
+     other status (Closed) before the open period: the first day of the open period. A
+     non-open, non-future period after the open period, a date in no period, or not exactly
+     one open period cannot be coded. Only the Periods tab is used, never today's date.
+
+115. **Entrata post month uses the same rule.** The master data has only Sage Intacct
+     periods, so the Entrata Post Month is the first day of the period the posting date
+     falls in: the bill date's month when it is open, otherwise the current open period
+     (October 2026). Property Accounting may close Entrata months on another schedule; the
+     handoff then needs a person.
+
+116. **Due date and terms.** Due date = bill date + `coding.term_days[vendor terms]`,
+     counted from the bill date even when the posting date moves (0007: bill 09/18, posted
+     10/01, due 10/18). Terms are compared ignoring case and spacing; a term not in the map
+     cannot be coded (no guessed number of days). A credit memo is due on its bill date, in
+     Intacct (Adjustment) and in the Entrata handoff alike. TERM_NAME is the vendor master
+     text.
+
+117. **Entrata GL by keyword, from the agreement only.** The text searched is the fee
+     component the invoice lines map to, or the agreement scope when it lists no components;
+     the invoice's own wording is not used, so a vendor cannot change the GL by rewording.
+     Keywords match as whole words or phrases. Exactly one `coding.entrata_gl_keywords` entry
+     must match, and its GL must be on the GL_Entrata tab; none, or two different GLs
+     ("pool and pest"), cannot be coded. One row per fee component the invoice bills, in the
+     agreement's order; a component the invoice does not bill gets no row (Task 7's fee check
+     holds a wrong fee). The GL list is in `rules.yaml`, as the task asked; it is not derived
+     from the GL_Entrata account names, which overlap ("Pool & Spa Service" and "Pool & Spa
+     Repairs").
+
+118. **Credit memos in coding.** The two cases of #92 are decided by the rules (Task 7),
+     not by coding: no original invoice number printed → held OTHER by
+     `credit_original_number`; a printed number not found in the history → INFO, entered,
+     and the description names the printed number. Coding keeps a `CodingError` for a
+     credit with no original number only as a safety net, in case it is called on a
+     document the rules did not pass. A credit memo whose total is not negative cannot be
+     coded: signs are never flipped.
+
+119. **Pay applications.** Gross = work completed this period, which must equal the sum of
+     the continuation sheet lines. Retainage = gross × retainage % / 100 (#16), rounded, and
+     must equal the printed retainage this period. Gross − retainage must equal the current
+     payment due and the bill total. Any difference cannot be coded (retainage release or
+     stored materials need a person). All pay application lines must map to one cost code
+     and cost type (§5 codes one gross line). Zero retainage gives no retainage line. A pay
+     application outside construction cannot be coded. The memo's `{item}` joins the
+     continuation sheet descriptions ("Pay App 3 Building 2 slab on grade; Building 3 slab
+     on grade").
+
+120. **Text templates and shortening.** Descriptions and memos are `settings.yaml coding`
+     templates, because they are output text, not policy. `{vendor_short}` is the vendor
+     master name without `matching.legal_suffixes`, first `coding.vendor_short_words` (2)
+     words ("Summit Framing", as in Example_Completed). Text over 80 characters is shortened
+     at a word boundary in `{item}`, then `{project_name}`, then `{vendor_short}`, dropping
+     trailing punctuation, an unclosed "(" and trailing stopwords (`matching.invoice_lines
+     .stopwords`); invoice numbers, amounts and other placeholders are never cut. If the
+     text still does not fit, or a placeholder has no value, coding raises. Corporate
+     descriptions use no project name ("LedgerLoop Software Inv LL-2026-1184").
+
+121. **Coding checks again what it writes.** Coding does not trust that earlier steps
+     passed: it raises for an inactive vendor, an unknown project, an inactive purchase
+     document, a GL that is unknown or forbidden, a cost type not allowed for its cost code,
+     a job cost line (retainage included) without project, cost code and cost type, a
+     corporate line with any of them, a bill line that is not positive (retainage and
+     adjustment lines must be negative), a missing REFERENCE_NO on job cost, and lines that
+     do not add up to the bill total. Construction lines always post to
+     `categories.construction` entity and department (HPC / OPS), never the bill-to.
+
+122. **Approvals.** A credit memo goes to `approvals.vendor_credit` (AP Manager review) in
+     every category, Entrata included. The construction approval basis is the pay
+     application's gross before retainage, otherwise the bill total with tax (#2); the other
+     categories use the bill total. Thresholds are strictly greater (#1). The corporate
+     approver is `coding.department_head_format` with the department ID ("Department head,
+     IT", #7). The Entrata_Handoff has one Approver column, so several approvers are joined
+     with `coding.approver_separator` ("; "). An approver that cannot be determined (no
+     project approver, no department) cannot be coded: approvers are never guessed.
+
+123. **Where the coding results live.** `CodingResult` is defined in `core/coding.py`, like
+     `ReferenceLoad` (#39), so `models/` keeps only data shared across steps. BillLine and
+     EntrataRow keep dates as `date`; `format_date` (settings `coding.date_format`) writes
+     them for the import file (Task 10) and the log. `ApprovalError` is separate from
+     `CodingError` so `approvals.py` does not import `coding.py`.

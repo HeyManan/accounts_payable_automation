@@ -310,6 +310,50 @@ llm:
   prompt_file: src/ap_automation/prompts/extract_invoice.md          # system prompt
   retry_prompt_file: src/ap_automation/prompts/extract_invoice_retry.md   # sent with the validation error
 
+# Text and formats written into the Sage Intacct import and the Entrata handoff (Task 9
+# coding). The policy values (GLs, keywords, terms, thresholds) are in rules.yaml.
+coding:
+  doc_types:                   # Field_Guide DOC_TYPE values
+    bill: Bill                 # invoices and pay applications
+    adjustment: Adjustment     # vendor credit memos
+  date_format: "%m/%d/%Y"      # Field_Guide MM/DD/YYYY (BILL_DATE, GL_POSTING_DATE, DUE_DATE)
+  max_text_length: 80          # Field_Guide "Text, 80 char max" (DESCRIPTION, LINE_MEMO)
+  # {vendor_short}: the vendor master name without matching.legal_suffixes, first N words
+  # ("Summit Framing Group LLC" -> "Summit Framing").
+  vendor_short_words: 2
+  # Placeholders, filled from the document, the vendor master and the purchase document:
+  #   {vendor_name} {vendor_short} {invoice_no} {application_no} {project_id} {project_name}
+  #   {reference_no} {original_invoice} {item} {tax} {entity} {share_pct} {retainage_pct}
+  #   {cost_code} {po_line_no}
+  # {item} is what the line is for (PO line or fee component, else the printed lines).
+  # A placeholder whose value is not known stops coding (the document is held).
+  # Text longer than max_text_length is shortened at a word boundary in {item}, then
+  # {project_name}, then {vendor_short}; numbers and other placeholders are never cut.
+  descriptions:                # DESCRIPTION (Intacct) / Description (Entrata), per category and document kind
+    construction:
+      invoice: "{vendor_short} Inv {invoice_no} {project_name}"
+      pay_application: "{vendor_short} Pay App {application_no} {project_name}"   # Example_Completed
+      credit_memo: "{vendor_short} Credit vs Inv {original_invoice} {project_name}"   # Policy §9
+    corporate:
+      invoice: "{vendor_short} Inv {invoice_no}"
+      credit_memo: "{vendor_short} Credit vs Inv {original_invoice}"
+    stabilized:
+      invoice: "{vendor_short} Inv {invoice_no} {item}"
+      credit_memo: "{vendor_short} Credit vs Inv {original_invoice} {item}"
+  line_memos:                  # LINE_MEMO, per kind of bill line
+    job_cost: "{item}"
+    job_cost_taxed: "{item} incl. tax {tax}"
+    pay_app_work: "Pay App {application_no} {item}"
+    pay_app_retainage: "Retainage {retainage_pct}% Pay App {application_no}"   # Example_Completed
+    allocated: "{share_pct}% {entity} share: {item}"
+    one_time: "One-time service: {item}"
+    corporate: "{item}"
+  item_separator: "; "         # joins several printed line descriptions in {item}
+  # Approver text: the corporate department head ({title}, {department}), and the
+  # separator between approvers in the Entrata_Handoff Approver column.
+  department_head_format: "{title}, {department}"
+  approver_separator: "; "
+
 logging:
   execution_log_file: execution_log.jsonl   # written inside each run folder
   level: INFO
