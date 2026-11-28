@@ -15,6 +15,7 @@ import anthropic
 import httpx2
 import pytest
 
+from ap_automation import cli
 from ap_automation.config import Config, load_config
 from ap_automation.core import extract as ex
 from ap_automation.core.extract import (
@@ -605,3 +606,49 @@ def test_extract_folder_skips_non_invoices(config: Config, tmp_path: Path) -> No
     assert [r.source_file for r in result.results] == ["APINBOX_0001.pdf"] == \
         [r.source_file for r in seen]
     assert result.skipped == [".DS_Store", "notes.txt", "~$APINBOX_0001.pdf"]
+
+
+def _settings_copy(tmp_path: Path, **llm: Any) -> Path:
+    import yaml
+
+    data = yaml.safe_load(SETTINGS.read_text(encoding="utf-8"))
+    data["project_root"] = str(REPO_ROOT)
+    data["outputs"]["extract_dir"] = str(tmp_path / "extracted")
+    data["outputs"]["cache_dir"] = str(tmp_path / "c")
+    data["llm"].update(llm)
+    path = tmp_path / "settings.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def test_ap_extract_writes_one_json_per_pdf(
+    config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    inbox = tmp_path / "Inbox_X"
+    inbox.mkdir()
+    shutil.copyfile(pdf(config, "APINBOX_0001.pdf"), inbox / "APINBOX_0001.pdf")
+    client = FakeClient(reply(wire_answer("APINBOX_0001")))
+    monkeypatch.setattr(cli, "make_client", lambda cfg: client)
+    code = cli.extract_main(["--inbox", str(inbox), "--settings",
+                             str(_settings_copy(tmp_path)), "--rules", str(RULES)])
+    assert code == 0
+    out = tmp_path / "extracted" / "Inbox_X"
+    saved = ExtractionResult.model_validate_json((out / "APINBOX_0001.json").read_text())
+    assert saved.invoice == invoice("APINBOX_0001")
+    assert (out / config.settings.logging.execution_log_file).is_file()
+    assert "1 document(s), 0 with issues" in capsys.readouterr().out
+
+
+def test_ap_extract_needs_the_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    env_var = "AP_AUTOMATION_TEST_KEY_ABSENT"
+    monkeypatch.delenv(env_var, raising=False)
+    settings = _settings_copy(tmp_path, api_key_env=env_var)
+    import yaml
+
+    data = yaml.safe_load(settings.read_text())
+    data["env_file"] = str(tmp_path / "missing.env")
+    settings.write_text(yaml.safe_dump(data))
+    code = cli.extract_main(["--inbox", str(tmp_path), "--settings", str(settings),
+                             "--rules", str(RULES)])
+    assert code == 2
+    assert env_var in capsys.readouterr().err
