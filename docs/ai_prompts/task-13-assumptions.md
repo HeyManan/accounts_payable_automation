@@ -32,3 +32,11 @@ need to be in order. Don't change any file other than ASSUMPTIONS.md, AI_USAGE_L
 docs/ai_prompts/ and, only if the evidence turns out stale, evidence/. List every file you
 changed.
 ```
+
+## Follow-up 1 (2026-11-28 17:14 UTC)
+
+```text
+merge it to main and push, delete this branch
+```
+
+**Claude's reply, in one line:** Logged this follow-up, merged `task-13-assumptions` into `main` with a merge commit, pushed `main`, and deleted the branch (it was never pushed, so only the local copy existed).
