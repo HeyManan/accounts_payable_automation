@@ -61,7 +61,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     Every other path comes from `settings.yaml`.
 
 12. **Only PDFs are invoices.** `invoice_glob: "*.pdf"`. Office lock files (`~$...`) and
-    `.DS_Store` in the source folders are ignored.
+    `.DS_Store` in the source folders are ignored. (Task 12, #144: any other file in an
+    inbox is held OTHER as "not a PDF" rather than skipped, and the glob ignores case.)
 
 13. **Open periods are not in YAML.** ยง7 states September 2026 is closed and October 2026 is
     open. The same status is on the Periods tab, which is the source read at run time, so a
@@ -453,8 +454,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     amount printed in the text. An amount is a number with decimals or a `$`, negative in
     parentheses or with a minus sign. A credit read as +2160.00 when the document prints
     ($2,160.00) therefore fails. In `pdf` input mode grounding still uses the pdfplumber
-    text, so a scanned PDF with no text layer always gets issues. In `text` mode such a PDF
-    is not sent at all (`unreadable`).
+    text. A scanned PDF with no text layer is sent as a PDF and gets one `scanned` issue
+    instead of the grounding checks (Task 12, #143).
 
 62. **Extra checks beyond the task list.** Line 1 + line 2 = line 3 on a pay application
     (the form prints "(1+2)"). The bill total equals the current payment due. Invoice
@@ -1148,3 +1149,44 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      catches a path, a file name, a sheet, a threshold (string, number and message), an
      exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
      call, and that it allows the generic strings above.
+
+143. **A scanned PDF is sent as a PDF and held for a person to compare (Task 12).** A PDF
+     whose pages have no text in their body (a scan) is sent to the model as the PDF itself
+     (`input_mode: pdf`) whatever `llm.input_mode` says, instead of empty text, so the model
+     reads the page image. The result records `input_mode: pdf` and `scanned: true`, the
+     extraction log event says so, and the manifest counts scans (`llm.scanned`). The cache
+     key uses the mode actually sent. Grounding cannot run (there is no text to find the
+     invoice number or total in), so it is replaced by one `scanned` issue: "scanned PDF
+     with no text layer ... AP to compare the extracted values with the PDF before entering
+     it". Like every extraction issue it holds the document OTHER (AP Manager), confidence
+     low. The arithmetic, pay application and required-value checks still run, and matching,
+     the other rules and the duplicate check run as usual, so the exception log shows the
+     vendor, number, amount and any other problem for the reviewer. Policy ยง1 says hold
+     rather than guess, and a value read from an image that cannot be checked against the
+     document is a guess until a person has looked. A scan with no cache entry in an
+     offline run is held "not extracted: offline run", as any other miss.
+
+144. **Files that cannot be read are documents, held OTHER with the reason (Task 12).** In
+     `ap-run`, every file in the inbox is a document except names starting with
+     `inputs.ignore_file_prefixes` (lock and hidden files), which are skipped and listed in
+     the manifest, as are subfolders (with a trailing `/`). Extraction checks each file
+     before opening it and holds it OTHER (issue `unreadable`, confidence low, AP Manager)
+     with a reason that says what to do:
+     - not named like a PDF (`inputs.invoice_glob`, case ignored, so `INVOICE.PDF` is a
+       PDF): "not a PDF: 'x.txt' is a .txt file ...; AP to get the document as a PDF".
+       Images (a phone photo of an invoice) are held the same way: only PDFs are read.
+     - 0 bytes: "empty file (0 bytes) ...".
+     - named `.pdf` but not starting with `%PDF-` in its first 1024 bytes: "named like a
+       PDF but its content is not one ...".
+     - pdfminer reports an encryption problem (a user password is needed, or an encryption
+       it cannot open): "the PDF is password-protected ...; AP to ask the vendor for an
+       unprotected copy". A PDF with only an owner password (empty user password) opens
+       and is read normally.
+     - any other read failure: "the PDF is damaged and cannot be read (<error>) ...".
+     The model is never asked about such a file, and the run goes on. Each gets a HELD
+     ledger record with its SHA-256. On a later run the same file is held again with the
+     same reason. It does not get the "previously held" note, because the duplicate check
+     needs an extraction to compare (`check_duplicate` reports "not checked: no invoice was
+     read"). Adding a same-file note for unread documents would be a change to `dedupe.py`,
+     left for later. `ap-extract` still lists non-PDF files as skipped, since it only
+     extracts.
