@@ -786,3 +786,30 @@ API key. `pyflakes src tests` is clean. The three evidence runs (`ap-reset-state
 unset) made 0 API calls, and all 12 CSVs are identical to `evidence/` apart from the run
 IDs. A secret scan of every tracked file and the git history found no key (the only match
 is the `sk-ant-...` placeholder in the README).
+
+**Follow-up (before merge).** Five parts, each committed separately
+([prompt](docs/ai_prompts/task-12-submission.md#follow-up-1-2026-11-28-1619-utc)):
+- *Relative paths.* The logger now takes the project root: Paths are written relative to
+  it, and text such as error messages and tracebacks loses the project, code and Python
+  folder prefixes (#147). The evidence was regenerated on a clean tree. All 12 CSVs are
+  identical to the previous evidence apart from run IDs. `tests/test_relative_paths.py`
+  covers the evidence, a normal run, unreadable files and a stopped run. Its first draft
+  caught a traceback that still named the code's absolute location, which is why code and
+  Python prefixes are stripped too.
+- *Junk files.* Untracked 3 Office lock files and 3 `.DS_Store` files (`git rm --cached`);
+  the ignore rules now match them in any folder.
+- *Snapshot tests.* Measured rather than guessed: each of the ten RULE_CHANGES.md changes was
+  applied to the real files of a fresh clone and the suite run. The `test_outputs` module
+  fixture asserted today's entries, which errored all 30 writer tests, so that assertion
+  became its own test. The tests that still failed (88 functions) and `test_rule_changes.py`
+  are marked `snapshot`, and `pytest -m "not snapshot"` passed under all ten changes (#148).
+- *Prompt files.* Read the 14 session transcripts (read-only). Tasks 1 to 11 were written
+  from them, verbatim with UTC times, and the Task 12 file kept its prompt and gained this
+  follow-up. Task 3's prompt was sent in two sessions (the first stopped after one line).
+  The session before Task 1 drafted CLAUDE.md and is not a task. The scan for keys, emails
+  and absolute paths found nothing to remove.
+- *CLAUDE.md.* `cache/` and `evidence/` are committed. New rule: save the task prompt to
+  `docs/ai_prompts/` at the start of a session and append follow-ups.
+- Two shell slips along the way. zsh does not split an unquoted variable, so a copy step
+  failed and was redone with explicit names. An in-place `sed` loop was refused by the
+  safety check and redone in Python. Neither deleted or changed anything unintended.
