@@ -5,19 +5,23 @@ applies the Hillpointe AP policy, catches duplicates, and writes:
 
 - a Sage Intacct bill import file,
 - an Entrata handoff list for stabilized communities,
-- an exception log for documents that must not be entered.
+- an exception log for documents that must not be entered,
+- the required approvers of every bill entered.
+
+See [Output files](#output-files) for each file.
 
 It is rerunnable: a bill is never entered twice.
 
-> Status: **Task 9**: configuration, shared data models, the reference data loader, the
+> Status: **Task 10**: configuration, shared data models, the reference data loader, the
 > PO / contract index, LLM invoice extraction, matching, the rule checks, the duplicate
-> check, the ledger, coding and approvals. `ap-run` loads and validates the configuration
-> and prints `config OK`. `ap-extract` extracts one inbox folder with the LLM. The loader
-> (`core/reference.py`), the PO index (`core/po_index.py`), extraction (`core/extract.py`),
-> matching (`core/match.py`), the rule checks (`core/rules.py`), duplicates
-> (`core/dedupe.py`), the ledger (`core/ledger.py`), coding (`core/coding.py`) and
-> approvals (`core/approvals.py`) are library steps; `ap-run` does not call them yet (the
-> pipeline, Task 11, will).
+> check, the ledger, coding, approvals and the output writers. `ap-run` loads and
+> validates the configuration and prints `config OK`. `ap-extract` extracts one inbox
+> folder with the LLM. The loader (`core/reference.py`), the PO index (`core/po_index.py`),
+> extraction (`core/extract.py`), matching (`core/match.py`), the rule checks
+> (`core/rules.py`), duplicates (`core/dedupe.py`), the ledger (`core/ledger.py`), coding
+> (`core/coding.py`), approvals (`core/approvals.py`) and the output writers
+> (`core/outputs.py`) are library steps; `ap-run` does not call them yet (the pipeline,
+> Task 11, will).
 
 ## Setup
 
@@ -87,7 +91,8 @@ src/ap_automation/
     dedupe.py          duplicate check + PriorDocuments: history, ledger, this run (Task 8)
     ledger.py          the ledger file: load, atomic append, reset with backup, records (Task 8)
     coding.py          a document that passed every check -> Intacct bill lines or Entrata rows (Task 9)
-    approvals.py       required approvers per the approval matrix (Task 9)
+    approvals.py       required approvers per the approval matrix, and why (Task 9)
+    outputs.py         Decisions -> the deliverable files in the run folder (Task 10)
   prompts/             LLM prompts, read at run time (extract_invoice.md, extract_invoice_retry.md)
 tests/                 pytest suite
   fixtures/extracted/  one live extraction result per Batch 01 / 02 invoice (Task 5)
@@ -118,7 +123,7 @@ calls, no rules.
 | `CheckResult` | Outcome of one rule check (HOLD or INFO, with the reason) | Task 7 rules, Task 8 dedupe |
 | `BillLine` | One Sage Intacct import row (template columns in snake_case, same order) | Task 9 coding |
 | `EntrataRow` | One Entrata handoff row | Task 9 coding |
-| `Decision` | ENTERED or HELD for one document, with checks, routes, approvers and rows | Task 11 pipeline |
+| `Decision` | ENTERED or HELD for one document, with checks, routes, approvers (and the basis of any additional one), doc type and rows | Task 11 pipeline |
 | `LedgerRecord` (+ `LedgerBilling`), `Ledger` | The persistent record of processed documents, and what each billed against | Task 8 ledger (appended by Task 11) |
 
 Conventions:
@@ -618,8 +623,14 @@ and any additional approver whose threshold the document exceeds (strictly great
 A missing approver raises `ApprovalError` (coding turns it into `CodingError`): an approver
 is never guessed. On an Entrata row the approvers are joined with `coding.approver_separator`.
 
+`approval_basis(invoice, match, config, basis)` says why each additional approver is
+needed, as `settings.yaml coding.approval_basis_format` writes it: "VP Construction: gross
+work $148,500.00 exceeds $100,000.00". Coding puts it in `CodingResult.approval_basis`; the
+pipeline copies it to `Decision.approval_basis` for approvals.csv.
+
 **Log.** With a logger, one execution-log event per document (`step: coding`): `OK` with
-the lines or rows, the formatted dates and the approvers, or `ERROR` with the reason.
+the lines or rows, the formatted dates, the approvers and their basis, or `ERROR` with the
+reason.
 
 On the fixtures: 0002 HCM 1,452.90 / HPC 1,271.29 / HPM 908.06 on 66025 and HCM 1,050.00 on
 65010; 0003 51000 148,500.00 and 20500 −14,850.00, approvers Project Manager Pointe Grand
@@ -627,11 +638,54 @@ Columbia and VP Construction; 0010 5,616.00 and 1,452.60 (tax 416.00 / 107.60); 
 Adjustment of −2,160.00 due on its bill date; 0008 one Entrata row on 6200-0085. 0004 and
 0012 cannot be coded (no vendor, no category); they are held earlier anyway.
 
+## Output files
+
+`ap_automation.core.outputs.write_outputs(decisions, run_dir, config, reference,
+logger=None)` writes the run's deliverables into the run folder and returns their paths.
+It decides nothing: every value comes from the Decisions (Tasks 6-9 and the pipeline). It
+only orders rows (by SUPDOC_ID), formats values and validates the import file.
+
+| File (`outputs.files`) | What it is for | Rows | Columns |
+|---|---|---|---|
+| `intacct_import.csv` | Upload to Sage Intacct as is (AP bill import) | one per bill line of every entered construction or corporate bill; header fields repeated on every line, LINE_NO 1, 2, 3 per bill | the template's Import_Template header row, in order |
+| `entrata_handoff.csv` | Property Accounting enters these in Entrata (stabilized communities) | one per Entrata row; a split invoice keeps one row per GL | the template's Entrata_Handoff header row |
+| `exception_log.csv` | What a person must act on: every document not entered, and notes on entered ones | `HOLD`: one per held document with every code and reason (route-priority order), primary route, all routes, confidence and why. `INFO`: one per entered document with notes (0014's bill-to correction, "previously held"), code blank | `reports.exception_log_columns` |
+| `approvals.csv` | Who must approve each bill entered (Policy §13) | one per entered document: vendor, invoice, doc type, system, category, amount, approvers, basis of any additional approver | `reports.approvals_columns` |
+| `ap_import.xlsx` | The import template with Import_Template and Entrata_Handoff filled (same rows); other tabs untouched. Off with `reports.write_filled_template: false` | as the CSVs | as the template |
+
+**Formats.** Dates `coding.date_format` (MM/DD/YYYY). Amounts plain with 2 decimals, no
+thousands separator, `-` for negatives (`1271.29`, `-14850.00`). A value not used is
+blank. CSVs are `reports.csv_encoding` (UTF-8). Lists in one cell (codes, reasons, routes,
+approvers) are joined with `reports.list_separator` (`"; "`); a hold reason is written
+`"{code}: {reason}"` (`reports.hold_reason_format`). In the xlsx, amounts and LINE_NO are
+numbers (format `reports.xlsx_amount_format`), everything else the CSV text. The vendor
+name is the vendor master name, or the name as printed when the vendor is unknown (NEWVEND).
+
+**Validation first.** Intacct rejects the whole file if any row fails, so before anything
+is written: every Field_Guide column marked Required is filled
+(`inputs.import_template.field_guide`), each bill's lines add up to its amount owed, no
+forbidden GL, TASK_ID always with COST_TYPE_ID, DESCRIPTION and LINE_MEMO within
+`coding.max_text_length`, LINE_NO 1, 2, 3; Entrata rows add up to the amount. Any failure
+raises `OutputValidationError` listing every one, e.g. `APINBOX_0003 (bill GCP-0303) line
+1: ACCT_NO 20000 is a forbidden account`, and no file is written.
+
+**All or nothing.** Files are written into a temporary folder inside the run folder
+(`outputs.staging_prefix`) and moved into place only when all are written. Every file is
+written even with no rows (header only): an empty Intacct file on a rerun is the evidence
+that nothing was entered twice. One execution-log event (`step: outputs`) lists the files
+and their row counts, or the validation errors.
+
+On the Batch 01 fixtures (0001-0014 subset, history only): the Intacct file has 10 lines
+(0002 four, 0003 148500.00 / -14850.00, 0010 two, 0011 Adjustment -2160.00, 0014 one), the
+Entrata file 0008 on 6200-0085 for 1475.00, the exception log 0001 OVERPO, 0004 NEWVEND;
+OTHER, 0006 BANKCHG, 0009 UNAPPCO; LIEN and an INFO row for 0014, and approvals.csv lists
+0003 with "Project Manager, Pointe Grand Columbia; VP Construction".
+
 ## Where configuration lives
 
 | What | Where |
 |---|---|
-| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders, LLM model, input mode, retry limits and prompt files, log settings, import file text: DOC_TYPE values, date format, 80-character limit, description and memo templates, approver text (`coding`) | `config/settings.yaml` |
+| File and folder paths (including the ledger and its backup name), workbook sheet names and column headers, workbook value formats, purchase document template layout, matching patterns and tolerances, address and phone comparison (`payment_details`), output folders and file names (`outputs.files`), LLM model, input mode, retry limits and prompt files, log settings, import file text: DOC_TYPE values, date format, 80-character limit, description and memo templates, approver and approval basis text (`coding`), report formats and columns (`reports`) | `config/settings.yaml` |
 | Business policy values that are not in the master data workbook, including coding: term days, shared software vendor types, one-time service keywords, the Entrata GL keyword map (`coding`) | `config/rules.yaml` |
 | Vendors, projects, GL lists, cost codes, cost types, allocation %, period status | `Hillpointe_Master_Data.xlsx` (read at run time, never copied into YAML) |
 | Secrets (`ANTHROPIC_API_KEY`) | `.env` (git-ignored; template in `.env.example`) |
@@ -688,6 +742,11 @@ Examples:
 | Allocate another vendor type as shared software | add it to `coding.shared_software_vendor_types` |
 | Move the retainage line to another GL | `gl.retainage_account` |
 | Change the description or a line memo | `coding.descriptions.<category>.<kind>` / `coding.line_memos.<kind>` in `settings.yaml` |
+| Rename an output file | `outputs.files.<file>` in `settings.yaml` |
+| Rename or reorder exception log / approvals columns | `reports.exception_log_columns` / `reports.approvals_columns` (header text and order) |
+| Add a BOM so Excel opens the CSVs as UTF-8 | `reports.csv_encoding: utf-8-sig` |
+| Skip the filled template workbook | `reports.write_filled_template: false` |
+| Reword the approval basis | `coding.approval_basis_format` / `coding.approval_basis_labels` |
 
 If the change is master data (a new vendor, an open period, a new cost code, an allocation
 percentage), edit the master data workbook, not the YAML.

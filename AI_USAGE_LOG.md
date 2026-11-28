@@ -569,3 +569,44 @@ fixtures for every expected value in the task.
   one-time rule only for shared software, Entrata post month from the Intacct periods, the
   Entrata GL from the agreement text only, pay application checks, text templates in
   settings, approver joining on the Entrata row.
+
+## Task 10: Output writers (2026-11-27)
+
+**Task.** Build `core/outputs.py`: from the run's Decisions write intacct_import.csv,
+entrata_handoff.csv, exception_log.csv, approvals.csv and a filled copy of the import
+template into the run folder. No business logic: formatting, column order and a final
+validation of the import file only. Tests on Decisions built from the committed fixtures.
+
+**What the AI did.**
+- Read CLAUDE.md, README, ASSUMPTIONS, the config loader, the result models, coding,
+  approvals, rules and dedupe, the literal scanner in `test_config.py`, and dumped the
+  import template (header rows, Field_Guide, the notes and autofilter on Entrata_Handoff)
+  before designing.
+- Found that `Decision` carried neither the document type nor the gross work, so
+  approvals.csv could not show "gross work $148,500.00 exceeds $100,000.00" without the
+  writer recomputing it. Asked the user before touching Task 2 / Task 9 modules (CLAUDE.md
+  rule); the user chose optional fields. Added `approval_basis()` in `approvals.py`,
+  `CodingResult.approval_basis`, `Decision.doc_type` and `Decision.approval_basis`, with
+  the text in settings (`coding.approval_basis_format` / `_labels`). Own commit.
+- Checked the scanner's token sources first: everything under `outputs` becomes a token,
+  so values such as `utf-8` and `"; "` there would have flagged existing code. File names
+  went to `outputs.files` (scanned, as they should be); formats and columns to a new
+  `reports` section. All validated in `config.py` (unique plain file names, known
+  encoding, exact column sets, labels for every DocType and Category).
+- Wrote the writer: template headers → model fields, one formatting function for every
+  file, the validation pass collecting every failure, the four tables, CSV and xlsx
+  writers, staging folder and moves, the log event. Printed all four files on the fixture
+  Decisions before finishing the tests and read them through.
+- 52 new tests: 37 in `tests/test_outputs.py`, 11 config validation, 4 approval basis.
+
+**What was corrected or decided along the way.**
+- The first test draft had guessed fixture values (Gulfline as V1003, 9 Intacct rows,
+  Gulfline on 0009); the printed files showed V1001, 10 rows and Summit Framing on 0009.
+  The tests were fixed to the data, not the code to the tests.
+- Validation errors came out in input order; decisions are now sorted by SUPDOC_ID before
+  validating, so errors and rows share the file's order.
+- A leftover placeholder (`_unused`) and an `__all__` list were removed from the new module
+  before committing.
+- The Entrata_Handoff tab has two notes under its header; filling from row 2 would have
+  overwritten them once there were three rows, so rows are inserted above them instead.
+- Decisions recorded in ASSUMPTIONS #124-131.

@@ -972,3 +972,73 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
      EntrataRow keep dates as `date`; `format_date` (settings `coding.date_format`) writes
      them for the import file (Task 10) and the log. `ApprovalError` is separate from
      `CodingError` so `approvals.py` does not import `coding.py`.
+
+## Outputs (Task 10)
+
+124. **The approval basis is decided by coding, not by the writer (decided with the user).**
+     approvals.csv must give the basis for an additional approver, but `Decision` had
+     neither the document type nor the gross work, and recomputing them in the writer
+     would be business logic. So `approvals.approval_basis()` writes one text per
+     additional approver ("VP Construction: gross work $148,500.00 exceeds $100,000.00",
+     `settings.yaml coding.approval_basis_format` and `approval_basis_labels`), coding puts
+     it in `CodingResult.approval_basis`, and `Decision` gained two optional fields,
+     `doc_type` and `approval_basis`, for the pipeline (Task 11) to fill. Nothing else
+     changed in Tasks 2 and 9.
+
+125. **Column order comes from the template; text formats from settings.** The Intacct and
+     Entrata headers are read from the template's header rows every run, and each header
+     maps to the model field with the same name in snake_case. A header with no field, or a
+     field with no header, stops the writer. The exception log and approvals columns are
+     `settings.yaml reports.*_columns` (name â†’ header, in the order written). Amounts are
+     written as `1271.29` / `-14850.00` (2 decimals, no separator, never `-0.00`); dates use
+     `coding.date_format`; a value not used is blank. CSVs are `reports.csv_encoding`
+     (`utf-8`, no BOM; `utf-8-sig` adds one for Excel) with the csv module's quoting.
+
+126. **What the writer validates.** Before anything is written, as the task listed: every
+     Field_Guide column marked `Required: Yes` is filled, each bill's lines add up to the
+     decision's amount owed, no line uses a forbidden GL (`gl.forbidden_accounts`), TASK_ID
+     always has COST_TYPE_ID, and DESCRIPTION and LINE_MEMO fit `coding.max_text_length`.
+     Also LINE_NO runs 1, 2, 3 within each bill, rows belong to entered decisions, and each
+     document's Entrata rows add up to its amount with descriptions that fit. Every failure
+     is collected (bill, line, field) and the whole set is raised in document order, so one
+     run shows all of them. The "Conditional" job cost rules (PROJECT_ID, TASK_ID and
+     REFERENCE_NO on HPC job cost) are not checked again here: coding enforces them
+     (#121) and the writer does not decide which lines are job cost.
+
+127. **Exception log rows.** A held document is one row, status `HOLD`: codes in
+     `route_priority` order; one reason per failed HOLD check, in the same order (check
+     order within a code), each written as `reports.hold_reason_format` ("NEWVEND: ...")
+     so a reason can be told apart even when it contains the separator itself. Any INFO
+     notes of a held document (e.g. "previously held in run R1 for NOPO") follow its hold
+     reasons in the same cell. Primary route and all routes are the decision's routes. An
+     entered document with INFO notes (INFO checks, then any other `info_notes`, without
+     repeats) is one row with status `INFO` and the code and routes blank (#8). Entered
+     documents with no notes get no row. Status is the Severity value (`HOLD` / `INFO`).
+
+128. **Vendor name and amounts in the reports.** The vendor name is the vendor master name
+     when the vendor is identified, otherwise the name as printed (`Decision.vendor_name`),
+     so a NEWVEND row still says who sent it. The invoice number and amount are as printed
+     (`Decision.invoice_no`, `Decision.amount`: the total, net of retainage on a pay
+     application, negative for a credit). approvals.csv uses labels from
+     `reports.doc_type_labels` and `category_labels` ("Pay Application", "Construction").
+
+129. **Rows are in document order.** Every file is sorted by SUPDOC_ID, whatever order the
+     decisions come in; lines keep their LINE_NO order within a bill, and split Entrata rows
+     stay separate in coding's order.
+
+130. **The filled template.** `ap_import.xlsx` is the template workbook opened and saved
+     with openpyxl, Import_Template and Entrata_Handoff filled from row 2 with the same rows
+     as the CSVs. Amounts and LINE_NO are numbers (amounts with `reports.xlsx_amount_format`
+     "0.00"), as in Example_Completed, so Excel can total them; dates and IDs are the CSV
+     text, so `03300` keeps its zero and dates read MM/DD/YYYY. The Entrata_Handoff notes
+     under the header are pushed down below the data rather than overwritten, and the
+     autofilter range is extended. Field_Guide and Example_Completed are not touched.
+     `reports.write_filled_template: false` turns it off. The CSVs are the files to upload.
+
+131. **Writing is all or nothing.** Validation runs before any file exists. The files are
+     then written into a temporary folder inside the run folder (`outputs.staging_prefix`),
+     and renamed into the run folder only when all are written; a failure while moving
+     removes the files already moved, and the temporary folder is always removed. Every
+     file is written even with no rows (header only), so a rerun that enters nothing leaves
+     an empty Intacct file as evidence. One execution-log event (`step: outputs`) lists the
+     files and row counts (the xlsx counts both tabs), or the validation errors (`ERROR`).
