@@ -23,7 +23,8 @@ task (what was asked, what the AI did, what was corrected). The prompts themselv
 - **One branch per task.** `task-NN-name`, created from `main`, small commits with
   Conventional Commit messages, merged only after review. Twelve tasks: config → models →
   reference data → PO index → extraction → matching → rules → duplicates and ledger →
-  coding and approvals → outputs → pipeline → submission.
+  coding and approvals → outputs → pipeline → submission, then a short Task 13 of final
+  ASSUMPTIONS edits.
 - **Review and follow-up rounds.** After each task the result was reviewed: diffs, test
   output, the generated files, and the decisions recorded in ASSUMPTIONS. Follow-up prompts
   asked for changes before merging, for example re-keying exception codes by purpose
@@ -813,3 +814,40 @@ is the `sk-ant-...` placeholder in the README).
 - Two shell slips along the way. zsh does not split an unquoted variable, so a copy step
   failed and was redone with explicit names. An in-place `sed` loop was refused by the
   safety check and redone in Python. Neither deleted or changed anything unintended.
+
+## Task 13: Final ASSUMPTIONS.md edits (2026-11-28)
+
+**Task.** Documentation only, no code changes: fix three stale statements in ASSUMPTIONS
+(#146 absolute paths, the #43 heading, the #92 note on Task 8's key), record the
+processing order as a new entry, add a "Read this first" summary at the top, and check every
+`#N` cross-reference ([prompt](docs/ai_prompts/task-13-assumptions.md)).
+
+**What the AI did.**
+- Checked that `evidence/` was made after #147 before writing that it was. Each manifest's
+  `git_commit` is the relative-paths commit with `git_dirty: false`. Since then only the
+  pytest markers in `pyproject.toml` changed, and nothing in `src/`, `config/` or `cache/`.
+  `tests/test_evidence.py` and `tests/test_relative_paths.py` pass, so the evidence was
+  current and was not regenerated.
+- #146 now says the evidence was regenerated after #147 and names only relative paths. The
+  #43 heading says "built in Tasks 7 and 9" (#91, #114). The #92 sentence contradicted by
+  #110 was removed.
+- New #149 (processing order), at the end of the Pipeline section. The 0001 amounts were
+  read from the evidence exception logs ($3,552.07 in run 1, $1,392.07 on the rerun).
+- "Read this first": 13 one-line items for the decisions named in the prompt, each with its
+  entry number.
+- Listed every `#N` reference with the entry it sits in and checked each target by hand
+  (49 references, all correct). Confirmed 149 entries with no duplicate number. No entry
+  was renumbered, so the `ASSUMPTIONS #N` references in this log still hold.
+
+**What was corrected or decided along the way.**
+- The prompt asked #149 to say another order "would change only these in-run balances,
+  never which documents are held". The AI tested this before writing it. A scratch script
+  replayed the three evidence runs offline with each inbox in reverse order (the pipeline's
+  `inbox_files` patched in memory, nothing in the repo changed). Only 0001's run 1 balance
+  moved, to $1,392.07, and every document's status and codes matched. It is not true in
+  general, though: a credit that brings an invoice within the tolerance, or two copies of one
+  invoice in an inbox, would make the order decide the outcome. #149 therefore states it as
+  a measured fact about these batches and names those cases.
+- The "Read this first" items give the entry numbers as `#N` text, like the rest of the
+  file. Numbered list items have no anchors to link to, and adding anchors would mean
+  editing every referenced entry.
