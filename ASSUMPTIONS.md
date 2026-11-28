@@ -61,7 +61,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     Every other path comes from `settings.yaml`.
 
 12. **Only PDFs are invoices.** `invoice_glob: "*.pdf"`. Office lock files (`~$...`) and
-    `.DS_Store` in the source folders are ignored.
+    `.DS_Store` in the source folders are ignored. (Task 12, #144: any other file in an
+    inbox is held OTHER as "not a PDF" rather than skipped, and the glob ignores case.)
 
 13. **Open periods are not in YAML.** ยง7 states September 2026 is closed and October 2026 is
     open. The same status is on the Periods tab, which is the source read at run time, so a
@@ -324,9 +325,11 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     different percentages, gives None. `lien_waiver_required` is True when clause 5.3
     mentions a lien waiver. It is never set to False from absence, only None. Both Nones are
     warnings, not failures: the subcontract is still indexed and the rules (Task 7) hold
-    what they cannot check. The retainage keyword is "withhold retainage" because the bare
-    word "retainage" is also a `HistoryBill` field name in `reference.py`, which the Task 1
-    literal scanner would flag.
+    what they cannot check. The retainage keyword is `retainage` (case ignored). Tasks 4-11
+    used "withhold retainage", because the Task 1 literal scanner flagged the bare word (it
+    is also a `HistoryBill` field name). The scanner was narrowed in Task 12 (#142) and the
+    keyword went back to the plain word, which is more tolerant of an unseen subcontract's
+    wording. The three real subcontracts give the same 10%.
 
 51. **A document that is read but may not be used is stored inactive (decided after
     review).** Every sync validates every document against the master data loaded for that
@@ -405,9 +408,9 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     silently. `ignore_file_prefixes` is meant for the invoice inboxes too (Task 5).
 
 57. **Punctuation between fee components is not configured.** `component_joiners` holds only
-    words (`and`). Commas, semicolons and colons around a component are always removed. A
-    comma cannot be a config value because the literal scanner would then flag the
-    thousands separator in money parsing.
+    words (`and`). Commas, semicolons and colons around a component are always removed.
+    (Written when the literal scanner flagged a configured comma; since Task 12 (#142) it
+    would not, but nothing needed changing.)
 
 ## Extraction (Task 5)
 
@@ -451,8 +454,8 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
     amount printed in the text. An amount is a number with decimals or a `$`, negative in
     parentheses or with a minus sign. A credit read as +2160.00 when the document prints
     ($2,160.00) therefore fails. In `pdf` input mode grounding still uses the pdfplumber
-    text, so a scanned PDF with no text layer always gets issues. In `text` mode such a PDF
-    is not sent at all (`unreadable`).
+    text. A scanned PDF with no text layer is sent as a PDF and gets one `scanned` issue
+    instead of the grounding checks (Task 12, #143).
 
 62. **Extra checks beyond the task list.** Line 1 + line 2 = line 3 on a pay application
     (the form prints "(1+2)"). The bill total equals the current payment due. Invoice
@@ -1126,3 +1129,116 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      ledger, there is nothing to reset (exit 0). It calls Task 8's `reset_ledger`: the
      ledger is renamed, never deleted. The PO index (`reference/`) is not reset either: it
      is derived data and is synced at the start of every run anyway.
+
+## Submission and live-session readiness (Task 12)
+
+142. **The hardcoded-values test checks only values that matter.** `tests/test_hardcoded_values.py`
+     (it replaces the Task 1 scanner in `test_config.py`) flags a literal in `src/` only when it is
+     a folder or file name or a sheet name from `settings.yaml`, a dollar threshold or tolerance
+     from `rules.yaml` (as a number, `"500.00"` or `"$100,000"` in text), a date or period
+     (`10/01/2026`, `2026-10-01`, `October 2026`, `date(2026, 10, 1)`), an exception code (the
+     whole literal), or a GL account, entity or vendor ID from `rules.yaml` and the master data
+     workbook. Encodings, separators, date format strings, column headers, run id templates
+     and ordinary words are allowed. Exception codes match only as a whole literal, because
+     several are also words in reasons: matching them as words would flag "COI expired" in
+     `rules.py` and "held (OTHER)" in the CLI help. The old scanner took every string under
+     `inputs` and `outputs` as a token, which forced three workarounds: the "withhold
+     retainage" keyword (#50, reverted to `retainage`), the separate `reports` section, and
+     `ap-extract` reading its timestamp format from settings. The last two were left as they
+     are, because moving them would not be simpler. Planted-value tests prove the scanner still
+     catches a path, a file name, a sheet, a threshold (string, number and message), an
+     exception code, a GL account, entity and vendor IDs, a date, a period and a `date()`
+     call, and that it allows the generic strings above.
+
+143. **A scanned PDF is sent as a PDF and held for a person to compare (Task 12).** A PDF
+     whose pages have no text in their body (a scan) is sent to the model as the PDF itself
+     (`input_mode: pdf`) whatever `llm.input_mode` says, instead of empty text, so the model
+     reads the page image. The result records `input_mode: pdf` and `scanned: true`, the
+     extraction log event says so, and the manifest counts scans (`llm.scanned`). The cache
+     key uses the mode actually sent. Grounding cannot run (there is no text to find the
+     invoice number or total in), so it is replaced by one `scanned` issue: "scanned PDF
+     with no text layer ... AP to compare the extracted values with the PDF before entering
+     it". Like every extraction issue it holds the document OTHER (AP Manager), confidence
+     low. The arithmetic, pay application and required-value checks still run, and matching,
+     the other rules and the duplicate check run as usual, so the exception log shows the
+     vendor, number, amount and any other problem for the reviewer. Policy ยง1 says hold
+     rather than guess, and a value read from an image that cannot be checked against the
+     document is a guess until a person has looked. A scan with no cache entry in an
+     offline run is held "not extracted: offline run", as any other miss.
+
+144. **Files that cannot be read are documents, held OTHER with the reason (Task 12).** In
+     `ap-run`, every file in the inbox is a document except names starting with
+     `inputs.ignore_file_prefixes` (lock and hidden files), which are skipped and listed in
+     the manifest, as are subfolders (with a trailing `/`). Extraction checks each file
+     before opening it and holds it OTHER (issue `unreadable`, confidence low, AP Manager)
+     with a reason that says what to do:
+     - not named like a PDF (`inputs.invoice_glob`, case ignored, so `INVOICE.PDF` is a
+       PDF): "not a PDF: 'x.txt' is a .txt file ...; AP to get the document as a PDF".
+       Images (a phone photo of an invoice) are held the same way: only PDFs are read.
+     - 0 bytes: "empty file (0 bytes) ...".
+     - named `.pdf` but not starting with `%PDF-` in its first 1024 bytes: "named like a
+       PDF but its content is not one ...".
+     - pdfminer reports an encryption problem (a user password is needed, or an encryption
+       it cannot open): "the PDF is password-protected ...; AP to ask the vendor for an
+       unprotected copy". A PDF with only an owner password (empty user password) opens
+       and is read normally.
+     - any other read failure: "the PDF is damaged and cannot be read (<error>) ...".
+     The model is never asked about such a file, and the run goes on. Each gets a HELD
+     ledger record with its SHA-256. On a later run the same file is held again with the
+     same reason. It does not get the "previously held" note, because the duplicate check
+     needs an extraction to compare (`check_duplicate` reports "not checked: no invoice was
+     read"). Adding a same-file note for unread documents would be a change to `dedupe.py`,
+     left for later. `ap-extract` still lists non-PDF files as skipped, since it only
+     extracts.
+
+145. **`vendor_type_limits` is an optional control, not policy, and it is off (Task 12).** It
+     was built as the worked example of "a new kind of rule" in `docs/RULE_CHANGES.md`, so
+     that a likely live request ("hold any bill over $X from vendor type Y") is a
+     `rules.yaml` edit rather than new code. Each entry lists Vendors tab Vendor Type values
+     (case ignored), a threshold (strictly greater, #1) and an exception key, whose code and
+     route come from `exception_codes`. The amount compared is the bill total as printed
+     (tax included, net of retainage on a pay application). Credit memos are never held by
+     it. An identified vendor whose Vendor Type is blank is held OTHER while any limit is
+     set, because the limit cannot be checked (Policy ยง1). A document whose vendor is not
+     identified is "not checked" here, since matching already holds it. The committed list
+     is empty, so the results on the 20 invoices are the policy's alone.
+
+146. **The extraction cache is committed; the evidence is regenerated, never edited (Task 12).**
+     `cache/` was chosen over a seeding command because a fresh clone then reproduces the
+     evidence with the README commands alone, offline and with no API key. It holds the 19
+     live extractions of the 20 sample invoices, identical to `tests/fixtures/extracted/`.
+     Entries from new live runs appear as untracked files there. Commit them only if they
+     should become part of the reproducible record. A change to the prompt, model, input
+     mode or output schema changes the cache key, so the committed entries stop matching.
+     `tests/test_evidence.py` then fails, and the fixtures, cache and evidence must be
+     regenerated together (README, For developers). `runs/`, `state/` and `reference/`
+     stay git-ignored. The evidence folders are copies of real runs, made on a clean tree
+     (`git_dirty: false` in each manifest). Their manifests and logs contain this
+     machine's absolute paths, as any run's do.
+
+147. **Outputs name paths relative to the project root.** Manifests, execution logs and
+     reports never contain an absolute machine path, so the evidence can be shared as is.
+     The manifest's `inbox`, `config.settings_file` / `rules_file` and `ledger.path` are
+     relative to `project_root` (`input_batches/Invoice_Batch_01`, `state/ledger.json`).
+     The execution logger is given the project root. It writes every `Path` relative to it,
+     and in text (error messages, tracebacks) it removes the project root, the code's
+     folder and Python's folders, and writes the home folder as `~`. A folder outside the
+     project, such as an inbox elsewhere, is written with `..` steps from the root. Only
+     on Windows, with a different drive, is just the name kept. The terminal output of the
+     commands still shows full paths, to make them easy to open. `tests/test_relative_paths.py`
+     fails if a manifest, log or CSV of the evidence, a normal run, a run of unreadable
+     files or a stopped run contains an absolute path.
+
+148. **Which tests are `snapshot` tests is measured, not guessed.** Each of the ten changes in
+     `docs/RULE_CHANGES.md` was applied to the real `rules.yaml` or workbook of a fresh clone,
+     and the full suite run. Every test that failed under at least one change is marked
+     `@pytest.mark.snapshot` (88 test functions, 163 items with their parameters), as is all
+     of `tests/test_rule_changes.py`, whose rehearsals compare with the committed baseline.
+     Then `pytest -m "not snapshot"` (820 items) was rerun under all ten changes, and it passed
+     every time. One fixture was changed first: the `test_outputs` module fixture asserted
+     which documents are entered, so any change errored all 30 writer tests. That assertion
+     is now its own snapshot test, and the format tests stay unmarked. The quick-reference
+     edits at the end of RULE_CHANGES.md (renaming a code, rounding mode, and so on) were not
+     measured. If one of them trips an unmarked test, mark that test once it is confirmed to
+     pin a result rather than a behavior. `--strict-markers` is on, so a misspelled marker
+     fails.

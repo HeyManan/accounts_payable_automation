@@ -1179,6 +1179,21 @@ class CodingRules(_StrictModel):
         return next((d for t, d in self.term_days.items() if _term_key(t) == key), None)
 
 
+def _exception_key(value: str) -> str:
+    if value not in _EXCEPTION_KEYS:
+        raise ValueError(f"not an exception_codes key: {value!r} (use {list(_EXCEPTION_KEYS)})")
+    return value
+
+
+class VendorTypeLimit(_StrictModel):
+    """Hold a bill over `threshold` from a vendor whose Vendor Type is listed (Task 12;
+    not in the policy: an extra control, off while rules.yaml lists none)."""
+
+    vendor_types: Keywords     # Vendors tab Vendor Type values, case ignored
+    threshold: Money           # held when the bill total is strictly greater
+    exception: Annotated[str, AfterValidator(_exception_key)]
+
+
 class Rules(_StrictModel):
     categories: Categories
     gl: GLRules
@@ -1195,6 +1210,7 @@ class Rules(_StrictModel):
     coi: CoiRules
     duplicates: DuplicateRules
     coding: CodingRules
+    vendor_type_limits: list[VendorTypeLimit]
 
 
 # ---------------------------------------------------------------------------

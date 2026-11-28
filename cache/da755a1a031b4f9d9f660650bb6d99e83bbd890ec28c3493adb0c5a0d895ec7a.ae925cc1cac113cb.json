@@ -1,0 +1,79 @@
+{
+  "source_file": "APINBOX_0015.pdf",
+  "source_sha256": "da755a1a031b4f9d9f660650bb6d99e83bbd890ec28c3493adb0c5a0d895ec7a",
+  "invoice": {
+    "source_file": "APINBOX_0015.pdf",
+    "source_sha256": "da755a1a031b4f9d9f660650bb6d99e83bbd890ec28c3493adb0c5a0d895ec7a",
+    "doc_type": "invoice",
+    "document_title": "INVOICE",
+    "vendor": {
+      "name": "Ridgeway Equipment Rental Inc",
+      "address": "2280 Augusta Rd, Lexington, SC 29072",
+      "phone": "(803) 555-0177",
+      "email": null,
+      "remit_to": "Ridgeway Equipment Rental Inc, 2280 Augusta Rd, Lexington, SC 29072",
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "INV-20417",
+    "invoice_date": "2026-09-12",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia jobsite, Columbia, SC",
+    "reference_raw": "PO2410315-014",
+    "terms_printed": "Net 30",
+    "lines": [
+      {
+        "description": "Telehandler 10K lb, 2 week rate (08/25/2026 to 09/07/2026), Unit TH-1142",
+        "qty": "1",
+        "unit": "2WK",
+        "rate": "2650.00",
+        "amount": "2650.00",
+        "taxable": null
+      },
+      {
+        "description": "Delivery and pickup, telehandler",
+        "qty": "1",
+        "unit": "EA",
+        "rate": "350.00",
+        "amount": "350.00",
+        "taxable": null
+      }
+    ],
+    "subtotal": "3000.00",
+    "tax_amount": "240.00",
+    "tax_description": "SC sales tax 6% + Richland local 2%",
+    "total": "3240.00",
+    "pay_app": null,
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Rental agreement RA-55120 on file."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 9979,
+    "output_tokens": 675,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 5912
+}

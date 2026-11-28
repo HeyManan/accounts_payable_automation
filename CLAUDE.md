@@ -46,12 +46,19 @@ These paths are for orientation only. Code must read every path from `config/set
 config/            settings.yaml, rules.yaml
 src/ap_automation/ config.py, cli.py, core/ (one module per pipeline step), prompts/
 tests/
-reference/ state/ cache/ runs/   generated at runtime (PO index, ledger, LLM cache, per-run outputs)
+cache/             LLM extraction cache: committed, so the evidence can be reproduced offline
+reference/ state/ runs/   generated at runtime, git-ignored (PO index, ledger, per-run outputs)
+evidence/          committed rerun evidence (copies of real run folders + ledger snapshots)
+docs/ai_prompts/   the task prompts, verbatim (see "Working across sessions")
 ```
 
 ## Working across sessions
 
 This project is built over several independent sessions. At the start of each session:
+- Save the task prompt verbatim to `docs/ai_prompts/task-<NN>-<short-name>.md` (with its date),
+  before starting the work. Append each follow-up prompt to the same file as it comes, verbatim
+  and dated, with a one-line summary of the reply. Leave out keys, tokens, email addresses and
+  absolute paths.
 - Read `README.md` and `ASSUMPTIONS.md` (create them if missing), and look at the existing code first.
 - Reuse existing config keys, models and module interfaces; don't rename or restructure them unless
   the task asks for it.
@@ -73,8 +80,10 @@ Before ending a session:
   types: feat, fix, test, docs, refactor, chore
   scope: the module or area, e.g. config, extract, rules, dedupe
   Add a body (blank line after the summary) explaining what and why when it isn't obvious.
-- Never commit: `.env`, `.venv/`, API keys, `state/`, `runs/`, `cache/`
-  (generated evidence is committed only in Task 12, deliberately).
+- Never commit: `.env`, `.venv/`, API keys, `state/`, `runs/`, `reference/`.
+  `cache/` IS committed (since Task 12) so the evidence can be reproduced offline with no API
+  key; commit new cache entries only when they should join the reproducible record. `evidence/`
+  is committed, and only ever replaced by a fresh offline run, never edited by hand.
 - Never modify or commit changes to `ground_truth/` or `input_batches/`.
 - Don't rewrite history on `main` (no force push, no amending pushed commits).
 - Ask before committing if the change touches modules outside the current task.

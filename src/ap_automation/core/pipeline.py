@@ -11,7 +11,8 @@ Run setup (any failure stops the run, see `RunStopped`):
 2. Reference data (Task 3), PO index sync (Task 4), the ledger (Task 8) and PriorDocuments:
    bill history + ledger + the documents decided earlier in this run.
 
-Per document (the inbox PDFs, `inputs.invoice_glob`, ignored prefixes skipped, by name):
+Per document (every inbox file but lock and hidden files, by name; a file that is not a
+readable PDF is held OTHER by extraction with the reason):
 extract (Task 5, cache first; offline, or no API key, = cache only) -> match (Task 6) -> run_checks (Task 7,
 with `prior.for_document`) + check_duplicate (Task 8) -> summarize -> code_document when
 nothing holds it (Task 9; a CodingError becomes an OTHER hold) -> Decision. Its ledger
@@ -55,10 +56,10 @@ from ap_automation.core.extract import (
 from ap_automation.core.ledger import append_records, load_ledger, make_record
 from ap_automation.core.match import match_invoice
 from ap_automation.core.outputs import write_outputs
-from ap_automation.core.po_index import contract_files, file_sha256, sync_po_index
+from ap_automation.core.po_index import file_sha256, sync_po_index
 from ap_automation.core.reference import load_reference
 from ap_automation.core.rules import hold, run_checks, summarize
-from ap_automation.log import ExecutionLogger
+from ap_automation.log import ExecutionLogger, relative_path, relativize
 from ap_automation.models import (
     CheckResult,
     Decision,
@@ -158,6 +159,7 @@ class LLMUsage(DataModel):
     calls: NonNegativeInt = 0               # API requests (schema retries included)
     cache_hits: NonNegativeInt = 0
     not_extracted: NonNegativeInt = 0       # no invoice read (offline or no-key miss, unreadable, LLM error)
+    scanned: NonNegativeInt = 0             # PDFs with no text layer, sent as PDF (held OTHER)
     input_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
     cache_read_input_tokens: NonNegativeInt = 0
@@ -221,14 +223,15 @@ def code_version(root: Path) -> CodeVersion:
 
 
 def config_hashes(files: ConfigFiles, prompt: Prompt | None, config: Config) -> ConfigHashes:
-    llm = config.settings.llm
+    llm, root = config.settings.llm, config.settings.project_root
     prompts = {}
     for path in (llm.prompt_file, llm.retry_prompt_file):
         if path.is_file():
             prompts[path.name] = file_sha256(path)
     return ConfigHashes(
-        settings_file=str(files.settings), settings_sha256=file_sha256(files.settings),
-        rules_file=str(files.rules), rules_sha256=file_sha256(files.rules),
+        settings_file=relative_path(files.settings, root),
+        settings_sha256=file_sha256(files.settings),
+        rules_file=relative_path(files.rules, root), rules_sha256=file_sha256(files.rules),
         prompt_hash=prompt.sha256 if prompt else None, prompt_files=prompts)
 
 
@@ -258,6 +261,7 @@ def llm_usage(extractions: Sequence[ExtractionResult]) -> LLMUsage:
         calls=sum(e.attempts for e in extractions),
         cache_hits=sum(1 for e in extractions if e.cache_hit),
         not_extracted=sum(1 for e in extractions if e.invoice is None),
+        scanned=sum(1 for e in extractions if e.scanned),
         input_tokens=sum(e.usage.input_tokens for e in extractions),
         output_tokens=sum(e.usage.output_tokens for e in extractions),
         cache_read_input_tokens=sum(e.usage.cache_read_input_tokens for e in extractions),
@@ -498,9 +502,12 @@ class RunResult:
 def _manifest(state: _RunState, config: Config, status: RunStatus, error: str | None,
               finished: datetime) -> Manifest:
     settings = config.settings
+    root = settings.project_root
     return Manifest(
-        run_id=state.run_id, label=state.label, status=status, error=error,
-        started_at=state.started_at, finished_at=finished, inbox=str(state.inbox),
+        run_id=state.run_id, label=state.label, status=status,
+        error=relativize(error, root) if error is not None else None,
+        started_at=state.started_at, finished_at=finished,
+        inbox=relative_path(state.inbox, root),
         offline=state.offline, inputs=state.inputs, skipped_files=state.skipped,
         config=config_hashes(state.files, state.prompt, config),
         model=settings.llm.model, input_mode=settings.llm.input_mode,
@@ -510,7 +517,7 @@ def _manifest(state: _RunState, config: Config, status: RunStatus, error: str | 
         counts=run_counts(state.decisions, config.rules),
         llm=llm_usage(state.extractions),
         ledger=LedgerSummary(
-            path=str(settings.ledger_path), records_before=state.ledger_before,
+            path=relative_path(settings.ledger_path, root), records_before=state.ledger_before,
             records_added=len(state.ledger_added),
             entered_added=sum(1 for r in state.ledger_added if r.status == ENTERED),
             held_added=sum(1 for r in state.ledger_added if r.status == HELD)),
@@ -544,9 +551,17 @@ def _stop(state: _RunState, config: Config, logger: ExecutionLogger, stage: str,
 
 
 def inbox_files(inbox: Path, config: Config) -> tuple[list[Path], list[str]]:
-    """The invoice PDFs of an inbox, by file name, and the other files skipped."""
-    inputs = config.settings.inputs
-    return contract_files(inbox, inputs.invoice_glob, inputs.ignore_file_prefixes)
+    """The documents of an inbox, by file name, and what was skipped.
+
+    Every file is a document except lock and hidden files (`inputs.ignore_file_prefixes`):
+    a file that is not a PDF is not skipped silently, extraction holds it with the reason.
+    Subfolders are skipped and listed with a trailing "/"."""
+    prefixes = tuple(config.settings.inputs.ignore_file_prefixes)
+    entries = sorted(inbox.iterdir())
+    docs = [p for p in entries if p.is_file() and not p.name.startswith(prefixes)]
+    skipped = [p.name + ("/" if p.is_dir() else "") for p in entries
+               if p not in docs and not (p.is_dir() and p.name.startswith(prefixes))]
+    return docs, skipped
 
 
 def _input_file(path: Path) -> InputFile:
@@ -590,7 +605,8 @@ def run_pipeline(
     except FileExistsError as exc:
         raise RunStopped(f"run folder {run_dir} already exists; it is never reused. Wait a "
                          f"moment or use another --label") from exc
-    logger = ExecutionLogger(run_dir / settings.logging.execution_log_file, run_id)
+    logger = ExecutionLogger(run_dir / settings.logging.execution_log_file, run_id,
+                             root=settings.project_root)
     state = _RunState(run_id=run_id, label=label, run_dir=run_dir, inbox=inbox,
                       offline=offline, started_at=started, files=files)
 

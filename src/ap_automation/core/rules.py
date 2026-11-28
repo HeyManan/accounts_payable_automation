@@ -27,6 +27,7 @@ inputs are missing holds; it never assumes.
 | vendor_coding_data | §7     | other                     | rules vendors.coding_fields                |
 | credit_original_number | §9 | other                     |                                            |
 | credit_original    | §9     | INFO                      |                                            |
+| vendor_type_limit  | (none) | per limit (e.g. other)    | rules vendor_type_limits (off when empty)  |
 
 Duplicates (Task 8), coding and posting dates (Task 9) and the decision (Task 11) are not here.
 """
@@ -85,6 +86,7 @@ BILL_DATE_PERIOD = "bill_date_period"
 VENDOR_CODING_DATA = "vendor_coding_data"
 CREDIT_ORIGINAL_NUMBER = "credit_original_number"
 CREDIT_ORIGINAL = "credit_original"
+VENDOR_TYPE_LIMIT = "vendor_type_limit"
 
 # Exception purpose keys (rules.yaml exception_codes keys; the codes and routes are config).
 K_OTHER = "other"
@@ -970,6 +972,44 @@ def check_credit_original(ctx: CheckContext) -> CheckResult:
 
 
 # ---------------------------------------------------------------------------
+# 14. Vendor type limits (Task 12: an optional control, not in the policy)
+# ---------------------------------------------------------------------------
+
+
+def check_vendor_type_limit(ctx: CheckContext) -> CheckResult | list[CheckResult]:
+    """rules.yaml vendor_type_limits: hold a bill whose total exceeds a limit set for the
+    vendor's Vendor Type. Off while the list is empty. Credit memos are not held by it."""
+    limits, inv, v = ctx.rules.vendor_type_limits, ctx.invoice, ctx.vendor
+    if not limits:
+        return not_applicable(VENDOR_TYPE_LIMIT, "no vendor_type_limits in rules.yaml")
+    if inv.doc_type == CREDIT_MEMO:
+        return not_applicable(VENDOR_TYPE_LIMIT, "credit memo")
+    if v is None:
+        return not_checked(VENDOR_TYPE_LIMIT, "vendor not identified")
+    header = _vendor_header(ctx.config, "vendor_type")
+    if v.vendor_type is None:
+        return hold(VENDOR_TYPE_LIMIT, K_OTHER,
+                    f"{v.vendor_id}'s {header} is blank in the vendor master, so the "
+                    f"rules.yaml vendor_type_limits cannot be checked")
+    applying = [lim for lim in limits if any(_same(v.vendor_type, t) for t in lim.vendor_types)]
+    if not applying:
+        return passed(VENDOR_TYPE_LIMIT, f"no limit for {header} {v.vendor_type!r}")
+    if inv.total is None:
+        return hold(VENDOR_TYPE_LIMIT, K_OTHER,
+                    "bill total not read, so the vendor type limit cannot be checked")
+    over = [lim for lim in applying if inv.total > lim.threshold]
+    if not over:
+        lowest = min(lim.threshold for lim in applying)
+        return passed(VENDOR_TYPE_LIMIT, f"bill total {usd(inv.total)} is within the "
+                                         f"{usd(lowest)} limit for {v.vendor_type!r}")
+    return [hold(VENDOR_TYPE_LIMIT, lim.exception,
+                 f"bill total {usd(inv.total)} exceeds {usd(lim.threshold)} for {v.vendor_id}'s "
+                 f"{header} {v.vendor_type!r} (rules.yaml vendor_type_limits)",
+                 total=inv.total, threshold=lim.threshold, vendor_type=v.vendor_type)
+            for lim in over]
+
+
+# ---------------------------------------------------------------------------
 # All checks
 # ---------------------------------------------------------------------------
 
@@ -988,6 +1028,7 @@ CHECKS: tuple[Callable[[CheckContext], CheckResult | list[CheckResult]], ...] = 
     check_vendor_coding_data,
     check_credit_original_number,
     check_credit_original,
+    check_vendor_type_limit,
 )
 
 

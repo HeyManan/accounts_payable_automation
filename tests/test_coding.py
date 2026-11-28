@@ -89,6 +89,7 @@ HEADER = {"bill_no", "doc_type", "vendor_id", "bill_date", "gl_posting_date", "d
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_0002_ledgerloop_shared_software_is_allocated(ref, index, config) -> None:
     r = code("0002", ref, index, config)
     assert r.category == "corporate" and r.system == config.rules.categories.corporate.system
@@ -113,6 +114,7 @@ def test_0002_ledgerloop_shared_software_is_allocated(ref, index, config) -> Non
     assert [ln.line_no for ln in r.bill_lines] == [1, 2, 3, 4]
 
 
+@pytest.mark.snapshot
 def test_0003_gulfline_pay_app_has_work_and_retainage_lines(ref, index, config) -> None:
     r = code("0003", ref, index, config)
     assert lines(r) == [
@@ -141,6 +143,7 @@ def test_0005_coastal_uses_vendor_master_terms(ref, index, config) -> None:
     assert fmt(h.due_date, config) == "10/16/2026"
 
 
+@pytest.mark.snapshot
 def test_0008_magnolia_entrata_row(ref, index, config) -> None:
     r = code("0008", ref, index, config)
     assert r.bill_lines == [] and r.category == "stabilized"
@@ -228,6 +231,7 @@ def test_every_codable_fixture_passes_validation(ref, index, config, name) -> No
     assert r.approvers
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name, reason", [
     ("0004", "vendor is not identified"),
     ("0012", "category"),
@@ -316,6 +320,7 @@ def _ledgerloop(subscription: str) -> ExtractedInvoice:
     return edit(inv("0002"), lines__0__amount=subscription, subtotal=str(total), total=str(total))
 
 
+@pytest.mark.snapshot
 def test_allocation_rounding_difference_goes_to_hcm(ref, index, config) -> None:
     # 100.01 x 40 / 35 / 25 % = 40.004, 35.0035, 25.0025 -> 40.00 + 35.00 + 25.00; +0.01 on HCM
     r = code(_ledgerloop("100.01"), ref, index, config)
@@ -323,6 +328,7 @@ def test_allocation_rounding_difference_goes_to_hcm(ref, index, config) -> None:
         ("HCM", D("40.01")), ("HPC", D("35.00")), ("HPM", D("25.00"))]
 
 
+@pytest.mark.snapshot
 def test_allocation_rounding_entity_is_config(ref, index, config) -> None:
     changed = with_rules(config, "rounding.allocation_difference_to_entity", "HPM")
     r = code(_ledgerloop("100.01"), ref, index, changed)
@@ -358,12 +364,14 @@ def test_corporate_vendor_without_default_gl_raises(ref, index, config) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_closed_period_posts_on_first_day_of_open_period(ref, index, config) -> None:
     h = header(code("0007", ref, index, config))
     assert (fmt(h.bill_date, config), fmt(h.gl_posting_date, config),
             fmt(h.due_date, config)) == ("09/18/2026", "10/01/2026", "10/18/2026")
 
 
+@pytest.mark.snapshot
 def test_post_to_open_posts_a_november_bill_on_october_first(ref, index, config) -> None:
     changed = with_rules(config, "periods.future_dated_action", "post_to_open")
     h = header(code(edit(inv("0005"), invoice_date="2026-11-03"), ref, index, changed))
@@ -371,6 +379,7 @@ def test_post_to_open_posts_a_november_bill_on_october_first(ref, index, config)
     assert fmt(h.due_date, config) == "11/18/2026"  # from the bill date, not the posting date
 
 
+@pytest.mark.snapshot
 def test_post_to_open_sets_the_entrata_post_month(ref, index, config) -> None:
     changed = with_rules(config, "periods.future_dated_action", "post_to_open")
     (row,) = code(edit(inv("0008"), invoice_date="2026-11-03"), ref, index, changed).entrata_rows
@@ -378,6 +387,7 @@ def test_post_to_open_sets_the_entrata_post_month(ref, index, config) -> None:
     assert fmt(row.due_date, config) == "12/03/2026"
 
 
+@pytest.mark.snapshot
 def test_future_bill_with_hold_cannot_be_coded(ref, index, config) -> None:
     with pytest.raises(CodingError, match="future_dated_action is hold"):
         code(edit(inv("0005"), invoice_date="2026-11-03"), ref, index, config)
@@ -570,6 +580,7 @@ def test_description_template_change_is_picked_up(ref, index, config) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_one_log_event_per_document(ref, index, config, tmp_path: Path) -> None:
     log = ExecutionLogger(tmp_path / "log.jsonl", "R1")
     code("0003", ref, index, config, logger=log)

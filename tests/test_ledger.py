@@ -184,6 +184,7 @@ def test_record_for_a_credit_and_an_invoice(ref, index, config) -> None:
     assert make("0015", ref, index, config, "HELD", ["duplicate"]).invoice_key == "20417"
 
 
+@pytest.mark.snapshot
 def test_record_for_a_held_document(ref, index, config) -> None:
     r = make("0004", ref, index, config, "HELD", ["new_vendor", "other"])
     assert r.vendor_id is None and r.vendor_name == "Brightline Landscape Design LLC"

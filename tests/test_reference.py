@@ -55,6 +55,7 @@ def _bill(ref: ReferenceData, bill_no: str) -> HistoryBill:
 # ===========================================================================
 
 
+@pytest.mark.snapshot
 def test_counts_per_sheet(ref: ReferenceData) -> None:
     counts = {
         "entities": 11,
@@ -88,6 +89,7 @@ def test_report_counts_and_skipped_rows(loaded: ReferenceLoad, config: Config) -
     assert all(s.reason == "note below the table" for s in bill_sheet.skipped)
 
 
+@pytest.mark.snapshot
 def test_inactive_vendor_loaded_but_not_active(
     loaded: ReferenceLoad, ref: ReferenceData, config: Config
 ) -> None:
@@ -128,6 +130,7 @@ def test_ids_are_text(ref: ReferenceData) -> None:
     assert ref.cost_types["S"].cogs_account == "51000"
 
 
+@pytest.mark.snapshot
 def test_allocation_sums_to_one(ref: ReferenceData) -> None:
     shares = {s.entity_id: s.fraction for s in ref.allocation}
     assert shares == {"HCM": Decimal("0.4"), "HPC": Decimal("0.35"), "HPM": Decimal("0.25")}
@@ -135,6 +138,7 @@ def test_allocation_sums_to_one(ref: ReferenceData) -> None:
     assert all(isinstance(v, Decimal) for v in shares.values())
 
 
+@pytest.mark.snapshot
 def test_open_period_and_posting_date(ref: ReferenceData, config: Config) -> None:
     current = r.current_open_period(ref, config.rules)
     assert current.label == "October 2026"
@@ -239,6 +243,7 @@ def test_real_projects_have_no_system_conflict(ref: ReferenceData, config: Confi
         assert r.project_system_conflict(ref, config.rules.categories, pid) is None
 
 
+@pytest.mark.snapshot
 def test_one_log_event_per_workbook(config: Config, tmp_path: Path) -> None:
     log_path = tmp_path / "log.jsonl"
     load_reference(config, ExecutionLogger(log_path, "test-run"))
@@ -775,6 +780,7 @@ def _load_copies(config: Config, master: Path, history: Path) -> ReferenceLoad:
     return load_reference(config, master_path=master, history_path=history)
 
 
+@pytest.mark.snapshot
 def test_rehearsal_add_active_vendor(tmp_path: Path, config: Config) -> None:
     master, history = _real_copies(tmp_path, config)
     new = {
@@ -839,6 +845,7 @@ def test_rehearsal_change_allocation_to_50_30_20(tmp_path: Path, config: Config)
     assert {w.kind for w in loaded.warnings} == {"inactive_vendor"}  # Total row still 1
 
 
+@pytest.mark.snapshot
 def test_rehearsal_allocation_typo_still_stops_the_load(tmp_path: Path, config: Config) -> None:
     master, history = _real_copies(tmp_path, config)
 
@@ -851,6 +858,7 @@ def test_rehearsal_allocation_typo_still_stops_the_load(tmp_path: Path, config: 
     assert "sum to 0.85" in str(exc.value)
 
 
+@pytest.mark.snapshot
 def test_rehearsal_pending_coi_does_not_stop_the_load(tmp_path: Path, config: Config) -> None:
     master, history = _real_copies(tmp_path, config)
 
@@ -890,6 +898,7 @@ def test_rehearsal_duplicate_vendor_still_stops_the_load(tmp_path: Path, config:
     assert "duplicate" in str(exc.value) and "'V1001'" in str(exc.value)
 
 
+@pytest.mark.snapshot
 def test_rehearsal_leaves_originals_untouched(config: Config) -> None:
     """Runs last in this module: the real workbooks still load with the original values."""
     ref = load_reference(config).data

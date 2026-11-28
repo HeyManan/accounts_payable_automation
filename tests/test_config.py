@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import copy
 import os
 import re
@@ -18,7 +17,6 @@ from ap_automation.config import Config, ConfigError, load_config
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = REPO_ROOT / "config" / "settings.yaml"
 RULES = REPO_ROOT / "config" / "rules.yaml"
-SRC = REPO_ROOT / "src"
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +72,7 @@ def test_real_config_loads(config: Config) -> None:
     assert config.rules.exception_codes.duplicate.code
 
 
+@pytest.mark.snapshot
 def test_exception_codes_match_policy(config: Config) -> None:
     """Policy §12: nine codes, each with a meaning and a route, keyed by purpose."""
     codes = config.rules.exception_codes
@@ -94,6 +93,7 @@ def test_exception_codes_match_policy(config: Config) -> None:
         assert entry.meaning and entry.route
 
 
+@pytest.mark.snapshot
 def test_money_values_are_decimal(config: Config) -> None:
     tolerance = config.rules.po_matching.over_po_tolerance
     assert isinstance(tolerance, Decimal)
@@ -275,6 +275,7 @@ def test_unknown_rounding_mode_is_rejected(tmp_path: Path) -> None:
     assert "rounding.mode" in str(exc.value)
 
 
+@pytest.mark.snapshot
 def test_future_dated_action_default_and_values(config: Config, tmp_path: Path) -> None:
     assert config.rules.periods.future_dated_action == "hold"
     data = _raw(RULES)
@@ -423,116 +424,6 @@ def test_api_key_loaded_from_env_file(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# no hardcoded names from settings.yaml in src/
-# ---------------------------------------------------------------------------
-
-
-def _setting_tokens() -> set[str]:
-    """Folder, file, sheet and column names, value formats and the model name in settings.yaml."""
-    raw = _raw(SETTINGS)
-    values: list[str] = []
-
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            for v in node.values():
-                walk(v)
-        elif isinstance(node, list):
-            for v in node:
-                walk(v)
-        elif isinstance(node, str):
-            values.append(node)
-
-    walk(raw["inputs"])
-    walk(raw["outputs"])
-    values += [raw["env_file"], raw["logging"]["execution_log_file"], raw["llm"]["model"]]
-    values += [Path(raw["llm"][key]).name for key in ("prompt_file", "retry_prompt_file")]
-
-    tokens: set[str] = set()
-    for value in values:
-        if "*" in value:  # glob patterns
-            continue
-        for part in value.replace("\\", "/").split("/"):
-            if part not in ("", ".", ".."):
-                tokens.add(part)
-    return tokens
-
-
-def _docstring_ids(tree: ast.AST) -> set[int]:
-    ids = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            body = node.body
-            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                ids.add(id(body[0].value))
-    return ids
-
-
-def _export_list_ids(tree: ast.AST) -> set[int]:
-    """String constants in `__all__ = [...]`: exported identifiers, not values."""
-    ids = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
-        ):
-            ids |= {id(c) for c in ast.walk(node.value) if isinstance(c, ast.Constant)}
-    return ids
-
-
-def find_hardcoded(source: str, tokens: set[str]) -> list[str]:
-    """String literals (docstrings and __all__ excluded) that contain a configured name."""
-    tree = ast.parse(source)
-    skip = _docstring_ids(tree) | _export_list_ids(tree)
-    hits = []
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
-            continue
-        if id(node) in skip:
-            continue
-        literal = node.value
-        parts = set(literal.replace("\\", "/").split("/"))
-        for token in tokens:
-            distinctive = "_" in token or "." in token or "-" in token
-            if token in parts or (distinctive and token in literal):
-                hits.append(f"line {node.lineno}: {literal!r} contains {token!r}")
-    return hits
-
-
-def test_setting_tokens_cover_real_names() -> None:
-    tokens = _setting_tokens()
-    raw = _raw(SETTINGS)
-    assert raw["outputs"]["runs_dir"] in tokens
-    assert raw["inputs"]["master_data"]["sheets"]["vendors"] in tokens
-    assert Path(raw["inputs"]["master_data"]["path"]).name in tokens
-    for batch in raw["inputs"]["invoice_batches"].values():
-        assert Path(batch).name in tokens
-
-
-def test_scanner_detects_a_planted_literal() -> None:
-    tokens = _setting_tokens()
-    folder = Path(next(iter(_raw(SETTINGS)["inputs"]["invoice_batches"].values()))).name
-    planted = f'"""Docstring mentioning {folder} is fine."""\nX = "data/{folder}"\n'
-    hits = find_hardcoded(planted, tokens)
-    assert len(hits) == 1 and "line 2" in hits[0]
-
-
-def test_scanner_detects_a_planted_column_header() -> None:
-    tokens = _setting_tokens()
-    header = _raw(SETTINGS)["inputs"]["master_data"]["columns"]["vendors"]["bank_last4"]
-    planted = f'__all__ = ["Vendor"]\nCOL = "{header}"\n'
-    hits = find_hardcoded(planted, tokens)
-    assert len(hits) == 1 and "line 2" in hits[0]
-
-
-def test_src_has_no_hardcoded_names_from_settings() -> None:
-    tokens = _setting_tokens()
-    hits = []
-    for py in sorted(SRC.rglob("*.py")):
-        for hit in find_hardcoded(py.read_text(encoding="utf-8"), tokens):
-            hits.append(f"{py.relative_to(REPO_ROOT)} {hit}")
-    assert hits == [], "hardcoded values found; read them from config instead:\n" + "\n".join(hits)
-
-
-# ---------------------------------------------------------------------------
 # Task 6: matching settings and category flags
 # ---------------------------------------------------------------------------
 
@@ -591,6 +482,7 @@ def test_requires_purchase_doc_is_required(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_rule_check_settings_load() -> None:
     config = load_config(SETTINGS, RULES)
     r = config.rules

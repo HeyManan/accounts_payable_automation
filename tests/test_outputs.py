@@ -89,9 +89,14 @@ def decide(names: list[str], ref: ReferenceData, index: PurchaseDocIndex,
 
 @pytest.fixture(scope="module")
 def decisions(ref, index, config) -> dict[str, Decision]:
-    got = decide(NAMES, ref, index, config)
-    assert [n for n in NAMES if got[n].status == "ENTERED"] == ENTERED
-    return got
+    return decide(NAMES, ref, index, config)
+
+
+@pytest.mark.snapshot
+def test_fixture_decisions_enter_the_expected_documents(decisions) -> None:
+    """Today's result on the fixtures (kept out of the fixture, so that a rule change fails
+    only the tests that pin a value, not every writer test)."""
+    assert [n for n in NAMES if decisions[n].status == "ENTERED"] == ENTERED
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -139,6 +144,7 @@ def test_intacct_header_is_the_template_header(written, config) -> None:
     assert header_of(written["intacct"]) == template_headers(config, sheet)
 
 
+@pytest.mark.snapshot
 def test_intacct_rows_in_document_order(written, decisions) -> None:
     rows = read_csv(written["intacct"])
     intacct_docs = [d for d in decisions.values() if d.bill_lines]
@@ -153,6 +159,7 @@ def test_intacct_rows_in_document_order(written, decisions) -> None:
     assert "APINBOX_0008" not in supdocs  # stabilized: Entrata only
 
 
+@pytest.mark.snapshot
 def test_0003_pay_app_two_lines_with_header_repeated(written) -> None:
     rows = rows_for(read_csv(written["intacct"]), "SUPDOC_ID", "APINBOX_0003")
     assert [(r["LINE_NO"], r["ACCT_NO"], r["AMOUNT"]) for r in rows] == [
@@ -172,6 +179,7 @@ def test_0011_credit_is_a_negative_adjustment(written) -> None:
     assert row["DUE_DATE"] == row["BILL_DATE"]
 
 
+@pytest.mark.snapshot
 def test_amounts_are_plain_two_decimal_numbers(written) -> None:
     rows = read_csv(written["intacct"])
     ledgerloop = rows_for(rows, "SUPDOC_ID", "APINBOX_0002")
@@ -239,6 +247,7 @@ def log_columns(config: Config) -> dict[str, str]:
     return config.settings.reports.exception_log_columns
 
 
+@pytest.mark.snapshot
 def test_exception_log_one_row_per_held_document(written, config) -> None:
     c = log_columns(config)
     rows = read_csv(written["exceptions"])
@@ -250,6 +259,7 @@ def test_exception_log_one_row_per_held_document(written, config) -> None:
                      "APINBOX_0006.pdf": "BANKCHG", "APINBOX_0009.pdf": "UNAPPCO; LIEN"}
 
 
+@pytest.mark.snapshot
 def test_0004_new_vendor_shows_the_printed_name(written, decisions, config) -> None:
     c = log_columns(config)
     (row,) = rows_for(read_csv(written["exceptions"]), c["source_file"], "APINBOX_0004.pdf")
@@ -276,6 +286,7 @@ def test_0009_reasons_in_route_priority_order(written, config) -> None:
     assert row[c["vendor_name"]] == "Summit Framing Group LLC"  # vendor master name
 
 
+@pytest.mark.snapshot
 def test_0014_bill_to_correction_is_an_info_row(written, config) -> None:
     c = log_columns(config)
     rows = read_csv(written["exceptions"])
@@ -300,6 +311,7 @@ def test_previously_held_note_is_an_info_row(decisions, ref, config, tmp_path) -
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.snapshot
 def test_approvals_one_row_per_entered_document(written, config) -> None:
     c = config.settings.reports.approvals_columns
     rows = read_csv(written["approvals"])
@@ -310,6 +322,7 @@ def test_approvals_one_row_per_entered_document(written, config) -> None:
     assert systems["APINBOX_0003.pdf"] == "Sage Intacct"
 
 
+@pytest.mark.snapshot
 def test_0003_approvers_and_basis(written, config) -> None:
     c = config.settings.reports.approvals_columns
     (row,) = rows_for(read_csv(written["approvals"]), c["source_file"], "APINBOX_0003.pdf")
@@ -389,6 +402,7 @@ def test_filled_template_can_be_turned_off(decisions, ref, config, tmp_path) -> 
     assert not (tmp_path / config.settings.outputs.files.filled_template).exists()
 
 
+@pytest.mark.snapshot
 def test_one_log_event_with_row_counts(written, config) -> None:
     events = [json.loads(line) for line in written["log"].read_text().splitlines()]
     (event,) = [e for e in events if e["step"] == out.LOG_STEP]
@@ -421,6 +435,7 @@ def _with_line(d: Decision, i: int, **changes: Any) -> Decision:
     return d.model_copy(update={"bill_lines": lines})
 
 
+@pytest.mark.snapshot
 @pytest.mark.parametrize("name, changes, message", [
     ("0003", {"acct_no": "20000"}, "APINBOX_0003 (bill {bill}) line 1: ACCT_NO 20000 is a "
                                    "forbidden account"),
@@ -495,6 +510,7 @@ def test_a_failed_write_leaves_no_outputs(decisions, ref, config, tmp_path, monk
     assert list(tmp_path.iterdir()) == []  # no CSVs, no staging folder
 
 
+@pytest.mark.snapshot
 def test_file_names_and_columns_are_config(decisions, ref, config, tmp_path) -> None:
     s = config.settings
     files = s.outputs.files.model_copy(update={"exception_log": "holds.csv"})

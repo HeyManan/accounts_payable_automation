@@ -1,0 +1,91 @@
+{
+  "source_file": "APINBOX_0013.pdf",
+  "source_sha256": "6fd726e422f85ac461de14ab4afccc40e4c1147aa7d526adb4f835c2358e392c",
+  "invoice": {
+    "source_file": "APINBOX_0013.pdf",
+    "source_sha256": "6fd726e422f85ac461de14ab4afccc40e4c1147aa7d526adb4f835c2358e392c",
+    "doc_type": "pay_application",
+    "document_title": "APPLICATION FOR PAYMENT",
+    "vendor": {
+      "name": "Tri County Drywall Inc",
+      "address": "702 Sunset Blvd, West Columbia, SC 29169",
+      "phone": "(803) 555-0126",
+      "email": null,
+      "remit_to": null,
+      "bank_name": null,
+      "bank_account_last4": null
+    },
+    "invoice_no": "TCD-2410-02",
+    "invoice_date": "2026-09-29",
+    "bill_to_name": "Hillpointe Construction, LLC",
+    "bill_to_care_of": null,
+    "bill_to_attention": "Accounts Payable",
+    "bill_to_address": "631 W Morse Blvd, Suite 200, Winter Park, FL 32789",
+    "ship_to": "Pointe Grand Columbia",
+    "reference_raw": "Subcontract SC2410315-09",
+    "terms_printed": "Net 30",
+    "lines": [],
+    "subtotal": null,
+    "tax_amount": null,
+    "tax_description": null,
+    "total": "57600.00",
+    "pay_app": {
+      "application_no": "2",
+      "period_from": "2026-09-01",
+      "period_to": "2026-09-30",
+      "retainage_pct": "10",
+      "original_contract_sum": "458000.00",
+      "net_change_orders": "0.00",
+      "contract_sum_to_date": "458000.00",
+      "total_completed_to_date": "105000.00",
+      "retainage_to_date": "10500.00",
+      "total_earned_less_retainage": "94500.00",
+      "previous_certificates": "36900.00",
+      "current_payment_due": "57600.00",
+      "lines": [
+        {
+          "description": "Building 1 hang",
+          "this_period": "38000.00",
+          "retainage": "3800.00",
+          "change_order_ref": null
+        },
+        {
+          "description": "Building 1 tape and finish, partial",
+          "this_period": "26000.00",
+          "retainage": "2600.00",
+          "change_order_ref": null
+        }
+      ],
+      "total_this_period": "64000.00",
+      "total_retainage_this_period": "6400.00"
+    },
+    "lien_waiver_attached": false,
+    "lien_waiver_type": null,
+    "lien_waiver_amount": null,
+    "lien_waiver_through_date": null,
+    "payment_instruction_change": false,
+    "payment_instruction_text": null,
+    "revised": false,
+    "replaces_invoice_no": null,
+    "stamps": [],
+    "original_invoice_ref": null,
+    "original_invoice_date": null,
+    "notes": [
+      "Conditional lien waiver to follow under separate cover."
+    ]
+  },
+  "issues": [],
+  "attempts": 1,
+  "usage": {
+    "input_tokens": 10110,
+    "output_tokens": 758,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "model": "claude-opus-5-5",
+  "served_model": "claude-opus-5-5",
+  "prompt_hash": "5e1b05f39f2387434d5009699cac0e52d683cc377c801b154381d62385195127",
+  "input_mode": "text",
+  "cache_hit": false,
+  "duration_ms": 6482
+}

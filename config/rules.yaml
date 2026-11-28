@@ -279,3 +279,15 @@ duplicates:
   invoice_number:
     separators: [" ", "-", "_", "/", ".", "#"]   # " " also covers tabs and line breaks
     generic_prefixes: [INVOICE, INV, "NO"]       # quote NO: YAML reads a bare NO as false
+
+# ---------------------------------------------------------------------------
+# Extra holds by vendor type (Task 12). NOT in the policy: an optional control, off while
+# the list is empty. See docs/RULE_CHANGES.md "A new kind of rule".
+# ---------------------------------------------------------------------------
+# Hold a bill or pay application whose total (tax included, net of retainage) exceeds
+# `threshold` when the vendor's Vendors tab "Vendor Type" is one of `vendor_types` (case
+# ignored). Credit memos are never held by it. `exception` is an exception_codes key, so
+# its code and route come from there. Example:
+#   vendor_type_limits:
+#     - {vendor_types: ["Supplier: Equipment"], threshold: "5000.00", exception: other}
+vendor_type_limits: []
