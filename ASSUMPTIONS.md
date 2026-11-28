@@ -324,9 +324,11 @@ Interpretation choices made where the policy, brief or data left room. "Policy Â
     different percentages, gives None. `lien_waiver_required` is True when clause 5.3
     mentions a lien waiver. It is never set to False from absence, only None. Both Nones are
     warnings, not failures: the subcontract is still indexed and the rules (Task 7) hold
-    what they cannot check. The retainage keyword is "withhold retainage" because the bare
-    word "retainage" is also a `HistoryBill` field name in `reference.py`, which the Task 1
-    literal scanner would flag.
+    what they cannot check. The retainage keyword is `retainage` (case ignored). Tasks 4-11
+    used "withhold retainage", because the Task 1 literal scanner flagged the bare word (it
+    is also a `HistoryBill` field name). The scanner was narrowed in Task 12 (#142) and the
+    keyword went back to the plain word, which is more tolerant of an unseen subcontract's
+    wording. The three real subcontracts give the same 10%.
 
 51. **A document that is read but may not be used is stored inactive (decided after
     review).** Every sync validates every document against the master data loaded for that

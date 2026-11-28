@@ -189,7 +189,7 @@ inputs:
         original_contract: Original Contract
       cost_code_type_separator: /
       retainage_clause: "5.2"            # Article 5: "retainage of ten percent (10%)"
-      retainage_keyword: withhold retainage   # case ignored
+      retainage_keyword: retainage       # case ignored
       lien_waiver_clause: "5.3"          # Article 5.3: "... accompanied by a conditional lien waiver"
       lien_waiver_keyword: lien waiver
       change_orders:
