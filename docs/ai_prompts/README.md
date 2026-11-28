@@ -7,7 +7,8 @@ Tasks 1 to 12 were taken verbatim from the Claude Code session transcripts: ever
 typed or pasted in that task's session, with its time (UTC), and a one-line summary of
 Claude's reply after each follow-up. Left out: system reminders, tool calls and their
 output, file contents. A scan for keys, tokens, email addresses and absolute paths found
-none to remove.
+none to remove. Task 13 and later were saved at the start of their session, as CLAUDE.md
+now asks.
 
 The extraction prompts the tool itself sends to the model at run time are not here. They
 are code, in [`src/ap_automation/prompts/`](../../src/ap_automation/prompts/).
@@ -26,5 +27,6 @@ are code, in [`src/ap_automation/prompts/`](../../src/ap_automation/prompts/).
 | 10 | [Deliverable file writers](task-10-outputs.md) | `task-10-outputs` |
 | 11 | [End-to-end pipeline and CLI](task-11-pipeline.md) | `task-11-pipeline` |
 | 12 | [Submission package and live-session readiness](task-12-submission.md) | `task-12-submission` |
+| 13 | [Final ASSUMPTIONS.md edits](task-13-assumptions.md) | `task-13-assumptions` |
 
 Standing instructions given to Claude Code in every session: [CLAUDE.md](../../CLAUDE.md).
