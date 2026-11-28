@@ -1202,3 +1202,16 @@ Interpretation choices made where the policy, brief or data left room. "Policy ย
      set, because the limit cannot be checked (Policy ยง1). A document whose vendor is not
      identified is "not checked" here, since matching already holds it. The committed list
      is empty, so the results on the 20 invoices are the policy's alone.
+
+146. **The extraction cache is committed; the evidence is regenerated, never edited (Task 12).**
+     `cache/` was chosen over a seeding command because a fresh clone then reproduces the
+     evidence with the README commands alone, offline and with no API key. It holds the 19
+     live extractions of the 20 sample invoices, identical to `tests/fixtures/extracted/`.
+     Entries from new live runs appear as untracked files there. Commit them only if they
+     should become part of the reproducible record. A change to the prompt, model, input
+     mode or output schema changes the cache key, so the committed entries stop matching.
+     `tests/test_evidence.py` then fails, and the fixtures, cache and evidence must be
+     regenerated together (README, For developers). `runs/`, `state/` and `reference/`
+     stay git-ignored. The evidence folders are copies of real runs, made on a clean tree
+     (`git_dirty: false` in each manifest). Their manifests and logs contain this
+     machine's absolute paths, as any run's do.
